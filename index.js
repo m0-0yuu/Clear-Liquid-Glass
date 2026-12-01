@@ -1,0 +1,4199 @@
+/* Clear Liquid Glass 2.1.1 · integrated appearance and manual-save runtime.
+ * Build: 2026-12-01. Existing A/B theme JSON are retained.
+ */
+/* MODULE: platform-controller.js */
+const createPlatformController = (() => {
+/*
+ * Clear Liquid Glass 1.2 — reversible browser geometry integration.
+ * Native menu display and click handlers remain owned by SillyTavern / Popper.
+ * CSS consumes our anchor coordinates; no native element is moved or replaced.
+ */
+
+const ROOT_PROPERTIES = [
+    '--clg-viewport-height', '--clg-viewport-width', '--clg-viewport-top', '--clg-viewport-left',
+    '--clg-keyboard-inset', '--clg-bottom-safe',
+    '--clg-safe-top', '--clg-safe-right', '--clg-safe-bottom', '--clg-safe-left',
+    ...['options', 'extensions'].flatMap(name => ['left', 'anchor-y', 'max-height', 'width']
+        .map(property => `--clg-menu-${name}-${property}`)),
+];
+
+const MENU_DEFINITIONS = [
+    { name: 'options', menu: 'options', button: 'options_button' },
+    { name: 'extensions', menu: 'extensionsMenu', button: 'extensionsMenuButton' },
+];
+
+const CHROME_COLORS = { light: '#252832', dark: '#252832' };
+const validNumber = (value, fallback = 0) => Number.isFinite(Number(value)) ? Number(value) : fallback;
+const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, max));
+const pixels = value => `${Math.round(Math.max(0, value) * 100) / 100}px`;
+
+/**
+ * The visual viewport is used at normal page scale only. Pinch zoom must not
+ * repeatedly resize the app beneath the user's fingers. The keyboard inset is
+ * informative; the usable height is the measured viewport, not screen.height.
+ */
+function viewportGeometry() {
+    const root = document.documentElement;
+    const layoutHeight = Math.max(validNumber(window.innerHeight), validNumber(root.clientHeight), 1);
+    const layoutWidth = Math.max(validNumber(root.clientWidth), validNumber(window.innerWidth), 1);
+    const viewport = window.visualViewport;
+    const normalScale = viewport && Math.abs(validNumber(viewport.scale, 1) - 1) < 0.02;
+    const height = normalScale ? validNumber(viewport.height, layoutHeight) : layoutHeight;
+    const width = normalScale ? validNumber(viewport.width, layoutWidth) : layoutWidth;
+    const top = normalScale ? Math.max(0, validNumber(viewport.offsetTop)) : 0;
+    const left = normalScale ? Math.max(0, validNumber(viewport.offsetLeft)) : 0;
+    const inset = normalScale ? Math.max(0, layoutHeight - height - top) : 0;
+    return { height, width, top, left, inset };
+}
+
+function isEditable(element) {
+    if (!(element instanceof Element)) return false;
+    if (element.isContentEditable) return true;
+    if (element.matches('textarea:not([readonly]):not([disabled])')) return true;
+    return element.matches('input:not([readonly]):not([disabled])')
+        && !['button', 'checkbox', 'color', 'file', 'hidden', 'radio', 'range', 'reset', 'submit'].includes(element.type);
+}
+
+function createPlatformController() {
+    let active = false;
+    let mode = 'light';
+    let frame = 0;
+    let probe;
+    let observer;
+    let resizeObserver;
+    let nativeMeta;
+    let createdMeta = false;
+    let originalMetaContent = null;
+    let originalMetaMedia = null;
+    let lastMetaContent = null;
+    let knownComposer = null;
+    let knownToolbar = null;
+    let standaloneQuery;
+    let lastUnfocusedHeight = 0;
+    let lastWidth = 0;
+    const menus = new Map();
+    const rootValuesBefore = new Map();
+    const lastRootValues = new Map();
+    const bodyClassesBefore = new Map();
+
+    function setProperty(name, value) {
+        const style = document.documentElement.style;
+        if (style.getPropertyValue(name) !== value) style.setProperty(name, value);
+        lastRootValues.set(name, value);
+    }
+
+    function setClass(name, enabled) {
+        if (!bodyClassesBefore.has(name)) bodyClassesBefore.set(name, document.body.classList.contains(name));
+        document.body.classList.toggle(name, enabled);
+    }
+
+    function schedule() {
+        if (!active || frame) return;
+        frame = window.requestAnimationFrame(() => {
+            frame = 0;
+            if (active) measure();
+        });
+    }
+
+    function observeNativeElements() {
+        const composer = document.getElementById('send_form');
+        const toolbar = document.getElementById('clg-toolbar');
+        if (knownComposer !== composer) {
+            if (knownComposer) resizeObserver?.unobserve(knownComposer);
+            knownComposer = composer;
+            if (composer) resizeObserver?.observe(composer);
+        }
+        if (knownToolbar !== toolbar) {
+            if (knownToolbar) resizeObserver?.unobserve(knownToolbar);
+            knownToolbar = toolbar;
+            if (toolbar) resizeObserver?.observe(toolbar);
+        }
+        for (const definition of MENU_DEFINITIONS) {
+            const menu = document.getElementById(definition.menu);
+            const previous = menus.get(definition.name);
+            if (previous === menu) continue;
+            if (previous) resizeObserver?.unobserve(previous);
+            menus.set(definition.name, menu);
+            if (menu) {
+                resizeObserver?.observe(menu);
+                // Popper writes style; jQuery changes display. Observe those
+                // changes without replacing either native handler.
+                observer?.observe(menu, { attributes: true, attributeFilter: ['style', 'class', 'hidden'], childList: true, subtree: true });
+            }
+        }
+    }
+
+    function measure() {
+        if (!active || !probe?.isConnected) return;
+        observeNativeElements();
+        const viewport = viewportGeometry();
+        const safeStyle = getComputedStyle(probe);
+        const safe = {
+            top: parseFloat(safeStyle.paddingTop) || 0,
+            right: parseFloat(safeStyle.paddingRight) || 0,
+            bottom: parseFloat(safeStyle.paddingBottom) || 0,
+            left: parseFloat(safeStyle.paddingLeft) || 0,
+        };
+        const editing = isEditable(document.activeElement);
+        // A width change usually means rotation; do not treat the old portrait
+        // height as a keyboard measurement after rotating into landscape.
+        if (Math.abs(lastWidth - viewport.width) > 40) lastUnfocusedHeight = 0;
+        lastWidth = viewport.width;
+        if (!editing) lastUnfocusedHeight = viewport.height;
+        const heightReduction = Math.max(0, lastUnfocusedHeight - viewport.height);
+        const keyboardOpen = editing && Math.max(viewport.inset, heightReduction) > 80;
+
+        setProperty('--clg-viewport-height', pixels(viewport.height));
+        setProperty('--clg-viewport-width', pixels(viewport.width));
+        setProperty('--clg-viewport-top', pixels(viewport.top));
+        setProperty('--clg-viewport-left', pixels(viewport.left));
+        // Only the actual layout-to-visual viewport gap belongs in a fixed
+        // dialog's bottom offset. heightReduction detects a keyboard even when
+        // the browser resizes both viewports, but adding it there would move
+        // that dialog upward a second time.
+        setProperty('--clg-keyboard-inset', pixels(keyboardOpen ? viewport.inset : 0));
+        for (const side of ['top', 'right', 'bottom', 'left']) setProperty(`--clg-safe-${side}`, pixels(safe[side]));
+        setProperty('--clg-bottom-safe', pixels(keyboardOpen ? 0 : safe.bottom));
+        setClass('clg-keyboard-open', keyboardOpen);
+        setClass('clg-standalone', window.navigator.standalone === true || Boolean(standaloneQuery?.matches));
+
+        // Layout-affecting variables above are deliberately written before
+        // measuring. getBoundingClientRect now reflects the resized composer.
+        const composerRect = knownComposer?.getBoundingClientRect();
+        const toolbarRect = knownToolbar?.getBoundingClientRect();
+        const viewportBottom = viewport.top + viewport.height;
+        const topLimit = Math.max(viewport.top + safe.top + 8, toolbarRect?.bottom + 8 || 0);
+        const anchorY = clamp((composerRect?.top ?? viewportBottom - safe.bottom - 54) - 8,
+            viewport.top + 8, viewportBottom - 8);
+        const maxHeight = Math.max(0, anchorY - topLimit);
+        const minLeft = viewport.left + safe.left + 10;
+        const rightEdge = viewport.left + viewport.width - safe.right - 10;
+        const width = Math.max(0, Math.min(230, rightEdge - minLeft));
+
+        for (const definition of MENU_DEFINITIONS) {
+            const button = document.getElementById(definition.button);
+            const rect = button?.getBoundingClientRect();
+            const left = clamp(rect?.left ?? composerRect?.left ?? minLeft, minLeft, rightEdge - width);
+            const prefix = `--clg-menu-${definition.name}`;
+            setProperty(`${prefix}-left`, pixels(left));
+            setProperty(`${prefix}-anchor-y`, pixels(anchorY));
+            setProperty(`${prefix}-max-height`, pixels(maxHeight));
+            setProperty(`${prefix}-width`, pixels(width));
+        }
+    }
+
+    function syncChromeColor() {
+        if (!active || !nativeMeta?.isConnected) return;
+        const color = CHROME_COLORS[mode];
+        // theme-color is a browser hint, not a way to make an iOS system status
+        // bar transparent. Use an opaque valid color rather than the native
+        // translucent blur tint; installed web-app chrome remains OS-controlled.
+        if (nativeMeta.getAttribute('content') !== color) nativeMeta.setAttribute('content', color);
+        if (nativeMeta.hasAttribute('media')) nativeMeta.removeAttribute('media');
+        lastMetaContent = color;
+    }
+
+    function updateMode(nextMode) {
+        mode = nextMode === 'dark' ? 'dark' : 'light';
+        syncChromeColor();
+        schedule();
+    }
+
+    function start(nextMode = 'light') {
+        if (active) { updateMode(nextMode); return; }
+        active = true;
+        mode = nextMode === 'dark' ? 'dark' : 'light';
+        const rootStyle = document.documentElement.style;
+        for (const property of ROOT_PROPERTIES) {
+            rootValuesBefore.set(property, { value: rootStyle.getPropertyValue(property), priority: rootStyle.getPropertyPriority(property) });
+        }
+        setClass('clg-platform-active', true);
+
+        probe = document.createElement('div');
+        probe.id = 'clg-safe-area-probe';
+        probe.setAttribute('aria-hidden', 'true');
+        probe.style.cssText = 'position:fixed;inset:0 auto auto 0;width:0;height:0;visibility:hidden;pointer-events:none;box-sizing:content-box;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);';
+        document.body.append(probe);
+
+        nativeMeta = document.head.querySelector('meta[name="theme-color"]');
+        createdMeta = !nativeMeta;
+        if (!nativeMeta) {
+            nativeMeta = document.createElement('meta');
+            nativeMeta.name = 'theme-color';
+            document.head.append(nativeMeta);
+        }
+        originalMetaContent = nativeMeta.getAttribute('content');
+        originalMetaMedia = nativeMeta.getAttribute('media');
+        syncChromeColor();
+
+        observer = new MutationObserver(records => {
+            // New native menus may be inserted after APP_READY. The child-list
+            // observer is shallow on body; menu observers stay tightly scoped.
+            if (records.length) schedule();
+        });
+        observer.observe(document.body, { childList: true });
+        if (window.ResizeObserver) resizeObserver = new ResizeObserver(schedule);
+        standaloneQuery = window.matchMedia?.('(display-mode: standalone)');
+        standaloneQuery?.addEventListener?.('change', schedule);
+        window.addEventListener('resize', schedule, { passive: true });
+        window.addEventListener('orientationchange', schedule, { passive: true });
+        window.visualViewport?.addEventListener('resize', schedule, { passive: true });
+        window.visualViewport?.addEventListener('scroll', schedule, { passive: true });
+        document.addEventListener('focusin', schedule);
+        document.addEventListener('focusout', schedule);
+        document.addEventListener('click', schedule, true);
+        document.addEventListener('visibilitychange', schedule);
+        measure();
+    }
+
+    function stop() {
+        if (!active) return;
+        active = false;
+        if (frame) window.cancelAnimationFrame(frame);
+        frame = 0;
+        observer?.disconnect();
+        resizeObserver?.disconnect();
+        observer = resizeObserver = null;
+        standaloneQuery?.removeEventListener?.('change', schedule);
+        window.removeEventListener('resize', schedule);
+        window.removeEventListener('orientationchange', schedule);
+        window.visualViewport?.removeEventListener('resize', schedule);
+        window.visualViewport?.removeEventListener('scroll', schedule);
+        document.removeEventListener('focusin', schedule);
+        document.removeEventListener('focusout', schedule);
+        document.removeEventListener('click', schedule, true);
+        document.removeEventListener('visibilitychange', schedule);
+        probe?.remove();
+        probe = null;
+        knownComposer = knownToolbar = null;
+        menus.clear();
+        for (const [name, wasPresent] of bodyClassesBefore) document.body.classList.toggle(name, wasPresent);
+        bodyClassesBefore.clear();
+
+        const rootStyle = document.documentElement.style;
+        for (const [property, previous] of rootValuesBefore) {
+            // Leave a value alone if another feature replaced ours meanwhile.
+            if (rootStyle.getPropertyValue(property) !== lastRootValues.get(property)) continue;
+            if (previous.value) rootStyle.setProperty(property, previous.value, previous.priority);
+            else rootStyle.removeProperty(property);
+        }
+        rootValuesBefore.clear();
+        lastRootValues.clear();
+
+        if (nativeMeta?.isConnected && nativeMeta.getAttribute('content') === lastMetaContent) {
+            if (createdMeta) nativeMeta.remove();
+            else {
+                if (originalMetaContent === null) nativeMeta.removeAttribute('content');
+                else nativeMeta.setAttribute('content', originalMetaContent);
+                if (originalMetaMedia === null) nativeMeta.removeAttribute('media');
+                else nativeMeta.setAttribute('media', originalMetaMedia);
+            }
+        }
+        nativeMeta = null;
+        lastMetaContent = null;
+        lastUnfocusedHeight = lastWidth = 0;
+    }
+
+    return Object.freeze({ start, updateMode, stop, refresh: schedule });
+}
+
+    return createPlatformController;
+})();
+
+
+
+/* MODULE: theme-icons.js */
+/* Inline monochrome drawings: no remote requests, emoji fonts, or image assets. */
+const CLGThemeIcons = (() => {
+    const paths = {
+        moon: '<path d="M20.3 14.4A8.6 8.6 0 0 1 9.6 3.7a8.6 8.6 0 1 0 10.7 10.7Z"/>',
+        sparkle: '<path d="m12 2.7 2.7 6.6 6.6 2.7-6.6 2.7-2.7 6.6-2.7-6.6L2.7 12l6.6-2.7L12 2.7Z"/>',
+        sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+        flower: '<path d="M8.6 7.2C6 3.1 12.1.4 14 4.7c.4.8.4 1.6.2 2.5 4.2-2.1 7.4 3.8 3.3 6l-1 .3c3.2 3.3-1 7.8-4.2 4.6l-.3-.4c-2.6 3.9-7.9.4-5.4-3.4l.6-.7C2.5 13 3.2 6.9 7.7 7.1l.9.1Z"/><circle cx="11.7" cy="11.6" r="1.5"/>',
+        heart: '<path d="M20.4 4.9a5.1 5.1 0 0 0-7.2 0L12 6.1l-1.2-1.2a5.1 5.1 0 0 0-7.2 7.2L12 20.5l8.4-8.4a5.1 5.1 0 0 0 0-7.2Z"/>',
+        butterfly: '<path d="M12 13C10.5 7 4.4 2.6 2.5 4.5c-2 2 2.4 8.3 7.2 9.4C4.1 13.4 3 18.4 6.2 20c3 1.5 5-1.8 5.8-6.3.8 4.5 2.8 7.8 5.8 6.3 3.2-1.6 2.1-6.6-3.5-6.1 4.8-1.1 9.2-7.4 7.2-9.4C19.6 2.6 13.5 7 12 13Z"/><path d="M12 13v4"/>',
+    };
+    const labels = {moon:'月牙',sparkle:'星芒',sun:'太阳',flower:'花朵',heart:'爱心',butterfly:'蝴蝶'};
+    return Object.freeze({keys:Object.keys(paths),labels:Object.freeze(labels),svg(id){
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[id]||paths.moon)+'</svg>';
+    }});
+})();
+
+
+/* MODULE: navigation-icons.js */
+const CLG_NAV_PATHS = {
+    grid: '<rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="15" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="15" width="6" height="6" rx="1.5"/><rect x="15" y="15" width="6" height="6" rx="1.5"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+    moon: '<path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/>',
+    sliders: '<path d="M3 6h18M3 12h18M3 18h18"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="9" cy="18" r="2"/>',
+    plug: '<path d="M8 3v6m8-6v6M6 9h12v3a6 6 0 0 1-12 0V9Zm6 9v3"/>',
+    type: '<path d="M3 6h12M9 6v14m-4 0h8m2-10h7m-3.5 0v10m-2.5 0h5"/>',
+    book: '<path d="M12 5v16M3 4c4-1 6 0 9 2 3-2 5-3 9-2v15c-4-1-6 0-9 2-3-2-5-3-9-2V4Z"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="m9 3 6 0 1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1Z"/>',
+    image: '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.5"/><path d="m3 18 6-6 4 4 3-6 5 8"/>',
+    puzzle: '<path d="M3 3h7v3a2 2 0 1 0 4 0V3h7v7h-3a2 2 0 1 0 0 4h3v7h-7v-3a2 2 0 1 0-4 0v3H3Z"/>',
+    person: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2.5"/><path d="M5 17c0-5 8-5 8 0m3-7h2m-2 4h2"/>',
+    people: '<circle cx="9" cy="7" r="3"/><path d="M2 20v-2a7 7 0 0 1 14 0v2m1-16a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 6"/>',
+    close: '<path d="m6 6 12 12M6 18 18 6"/>',
+    back: '<path d="m14 5-7 7 7 7"/>',
+};
+
+
+/* MODULE: profile-model.js */
+/* Pure profile and draft model. No DOM, native controls, storage, or network writes. */
+const CLGProfileModel = (() => {
+    const MODES = ['light', 'dark'];
+    const TYPE_KEYS = ['quote', 'em', 'strong', 'underline'];
+    const THEME_ICON_KEYS = ['moon', 'sparkle', 'sun', 'flower', 'heart', 'butterfly'];
+    const WALLPAPER_FITTINGS = ['cover', 'contain', 'stretch', 'center'];
+    const PALETTE_DEFAULT = {
+        main:'#F5F5F7', em:'#858D99', quote:'#C0C8D4', underline:'#C0C8D4',
+        glass:'#252832', border:'#C0C8D4', reading:'#252832', name:'#F5F5F7',
+        floor:'#858D99', icon:'#C0C8D4', veil:'#252832', surface:'#252832',
+        opacity:.18, borderOpacity:.23, readingOpacity:0, surfaceOpacity:0,
+        veilOpacity:0, blur:9, mainOpacity:1, emOpacity:1, quoteOpacity:1, underlineOpacity:1,
+    };
+    const SPECS = {
+        bodySize:[16,12,28,.5,'px','--clg-body-size'],
+        bodyWeight:[400,300,900,50,'','--clg-body-weight'],
+        nameSize:[15,10,22,.5,'px','--clg-name-size'],
+        nameWeight:[600,300,900,50,'','--clg-name-weight'],
+        floorSize:[13,9,18,.5,'px','--clg-floor-size'],
+        floorWeight:[400,300,900,50,'','--clg-floor-weight'],
+        lineHeight:[1.5,1.2,2.5,.05,'','--clg-line-height'],
+        messageGap:[20,0,60,1,'px','--clg-message-gap'],
+        paragraphGap:[8,0,30,1,'px','--clg-paragraph-gap'],
+        letterSpacing:[0,-.5,2,.1,'px','--clg-letter-spacing'],
+        sidePadding:[12,8,40,1,'px','--clg-side-padding'],
+        nameFloorGap:[10,2,24,1,'px','--clg-name-floor-gap'],
+        contentWidth:[960,480,1440,20,'px','--clg-content-width'],
+    };
+    const ALPHAS = ['opacity','borderOpacity','readingOpacity','surfaceOpacity','veilOpacity',
+        'mainOpacity','emOpacity','quoteOpacity','underlineOpacity'];
+    const clone = value => JSON.parse(JSON.stringify(value));
+    const finite = value => typeof value === 'number' && Number.isFinite(value);
+    const bounded = (value, min, max) => Math.max(min, Math.min(max, value));
+    function defaultTypography() {
+        return {...Object.fromEntries(Object.entries(SPECS).map(([k,s])=>[k,s[0]])),textAlign:'left',textStart:'name'};
+    }
+    function normalizeShadow(raw = {}) {
+        return {
+            enabled:raw?.enabled === true,
+            color:typeof raw?.color === 'string' && /^#[\da-f]{6}$/i.test(raw.color) ? raw.color.toUpperCase() : '#000000',
+            strength:finite(raw?.strength) ? bounded(raw.strength,0,1) : .35,
+            blur:finite(raw?.blur) ? bounded(raw.blur,0,12) : 2,
+        };
+    }
+    function normalizeWallpaper(raw = {}) {
+        const file=raw?.file;
+        // Store only a native global-background filename, never a URL or path.
+        // A literal percent sign is allowed: the controller encodes the filename
+        // once when forming its same-origin asset URL.
+        const valid=typeof file==='string' && file.length>0 && file.length<=255 &&
+            file!=='.' && file!=='..' && !/[\/\\\u0000-\u001f\u007f]/.test(file);
+        return {file:valid?file:null,fitting:WALLPAPER_FITTINGS.includes(raw?.fitting)?raw.fitting:'cover'};
+    }
+    function normalizeProfile(raw = {}, mode = 'light') {
+        const palette = {...PALETTE_DEFAULT};
+        for (const [key, value] of Object.entries(raw.palette || {})) {
+            if (!(key in palette)) continue;
+            if (typeof PALETTE_DEFAULT[key] === 'string' && /^#[\da-f]{6}$/i.test(value)) palette[key] = value.toUpperCase();
+            else if (key === 'blur' && finite(value)) palette.blur = bounded(value,0,30);
+            else if (ALPHAS.includes(key) && finite(value)) palette[key] = bounded(value,0,key==='veilOpacity'?.8:['readingOpacity','surfaceOpacity'].includes(key)?.95:1);
+        }
+        const typography = defaultTypography();
+        for (const [key, spec] of Object.entries(SPECS)) {
+            const value = raw.typography?.[key];
+            if (finite(value)) typography[key] = bounded(value,spec[1],spec[2]);
+        }
+        typography.textAlign = raw.typography?.textAlign === 'justify' ? 'justify' : 'left';
+        typography.textStart = raw.typography?.textStart === 'edge' ? 'edge' : 'name';
+        const types = {};
+        for (const key of TYPE_KEYS) {
+            const source = raw.types?.[key] || {};
+            types[key] = {
+                size: source.size === 'body' ? 'body' : finite(source.size) ? bounded(source.size,10,36) : null,
+                weight: source.weight === 'body' ? 'body' : finite(source.weight) && source.weight>=300 && source.weight<=900 ? source.weight : null,
+            };
+        }
+        return {
+            id: mode === 'dark' ? 'clg_b' : 'clg_a',
+            name: typeof raw.name === 'string' ? raw.name : (mode==='dark'?'配色 B':'配色 A'),
+            themeIcon: THEME_ICON_KEYS.includes(raw.themeIcon) ? raw.themeIcon : (mode==='dark'?'sparkle':'moon'),
+            palette, typography, types, floors:raw.floors !== false,
+            optics:{
+                enabled:raw.optics?.enabled !== false,
+                soft:finite(raw.optics?.soft)?bounded(raw.optics.soft,0,1):.12,
+                depth:finite(raw.optics?.depth)?bounded(raw.optics.depth,0,1):.18,
+            },
+            // New controls are opt-in. Importing 1.2.2 must not introduce a
+            // text shadow or replace the user's existing native background.
+            shadow:normalizeShadow(raw.shadow),
+            wallpaper:normalizeWallpaper(raw.wallpaper),
+        };
+    }
+    function normalizePair(raw) {
+        return Object.fromEntries(MODES.map(mode=>[mode,normalizeProfile(raw?.[mode],mode)]));
+    }
+    function create({profiles,mode='light',onPreview=()=>{},onCommit=async()=>{}}) {
+        let saved = normalizePair(profiles);
+        let selected = MODES.includes(mode)?mode:'light';
+        let draft = null;
+        let entryMode = selected;
+        let saving = false;
+        let error = '';
+        let status = '';
+        const pair = () => draft || saved;
+        const dirty = () => !!draft && JSON.stringify(draft)!==JSON.stringify(saved);
+        const notify = () => onPreview(clone(pair()[selected]),selected);
+        function state() {
+            return {mode:selected,profiles:clone(pair()),dirty:dirty(),modeDirty:!!draft && selected!==entryMode,saving,error,status,editing:!!draft};
+        }
+        function assertEditable() {
+            if (!draft || saving) return false;
+            error=''; status='';
+            return true;
+        }
+        function begin() {
+            if (saving) return;
+            if (!draft) { draft=clone(saved);entryMode=selected;error='';status=''; }
+            return state();
+        }
+        function change(section,key,value) {
+            if (!assertEditable() || !['palette','typography','optics','shadow'].includes(section)) return;
+            if (!Object.hasOwn(draft[selected][section],key)) return;
+            const candidate=clone(draft[selected]);
+            candidate[section][key]=value;
+            const normalized=normalizeProfile(candidate,selected);
+            draft[selected][section][key]=normalized[section][key];
+            notify();
+        }
+        function changeType(type,field,value) {
+            if (!assertEditable() || !TYPE_KEYS.includes(type) || !['size','weight'].includes(field)) return;
+            const candidate=clone(draft[selected]);
+            candidate.types[type][field]=value;
+            draft[selected].types[type][field]=normalizeProfile(candidate,selected).types[type][field];
+            notify();
+        }
+        function adoptTypeDefaults(effectiveTypes,mode=selected) {
+            if (saving || !MODES.includes(mode) || !effectiveTypes || typeof effectiveTypes!=='object') return false;
+            // This is a compatibility import, not a user edit. Only measure a
+            // pristine profile; another mode may still contain a real draft.
+            if (draft && JSON.stringify(draft[mode])!==JSON.stringify(saved[mode])) return false;
+            const candidate=clone(saved[mode]);
+            let changed=false;
+            for (const key of TYPE_KEYS) {
+                for (const field of ['size','weight']) {
+                    if (candidate.types[key][field]!==null) continue;
+                    const value=effectiveTypes[key]?.[field];
+                    if (value!=='body' && !finite(value)) continue;
+                    const trial=clone(candidate);
+                    trial.types[key][field]=value;
+                    const normalized=normalizeProfile(trial,mode).types[key][field];
+                    if (normalized===null) continue;
+                    candidate.types[key][field]=normalized;
+                    changed=true;
+                }
+            }
+            if (!changed) return false;
+            saved[mode].types=clone(candidate.types);
+            if (draft) draft[mode].types=clone(candidate.types);
+            // The caller can refresh its renderer once, after DOM measurement.
+            // Avoid recursive preview -> measurement -> preview notification.
+            return true;
+        }
+        function rename(name) {
+            if (!assertEditable() || typeof name!=='string') return;
+            draft[selected].name=name;
+        }
+        function setFloors(value) {
+            if (!assertEditable()) return;
+            draft[selected].floors=!!value;
+            notify();
+        }
+        function setIcon(value) {
+            if (!assertEditable() || !THEME_ICON_KEYS.includes(value)) return;
+            draft[selected].themeIcon=value;
+            notify();
+        }
+        function setWallpaper(value) {
+            if (!assertEditable()) return;
+            const prior=draft[selected].wallpaper;
+            draft[selected].wallpaper=normalizeWallpaper(value==null?{file:null,fitting:prior.fitting}:{...prior,...value});
+            notify();
+        }
+        function selectMode(mode) {
+            if (!MODES.includes(mode)||saving) return;
+            selected=mode;
+            notify();
+        }
+        function cancel() {
+            if (!draft || saving) return false;
+            selected=entryMode;draft=null;error='';status='';
+            notify();
+            return true;
+        }
+        function reset(section) {
+            if (!assertEditable()) return;
+            const clean=normalizeProfile({},selected);
+            if (section==='typography') {draft[selected].typography=clean.typography;draft[selected].floors=clean.floors;}
+            else if(section==='types')draft[selected].types=clean.types;
+            else if(section==='shadow')draft[selected].shadow=clean.shadow;
+            else if(section==='material'){
+                // Material reset excludes every text color and typography field.
+                for(const key of ['glass','border','reading','veil','surface','opacity','borderOpacity','readingOpacity','surfaceOpacity','veilOpacity','blur'])
+                    draft[selected].palette[key]=clean.palette[key];
+                draft[selected].optics=clean.optics;
+            } else return;
+            notify();
+        }
+        async function save() {
+            if (!draft || saving) return false;
+            saving=true;error='';status='正在保存…';
+            const candidate=normalizePair(draft);
+            try {
+                const result=await onCommit(clone(candidate),selected,clone(saved));
+                saved=normalizePair(result?.profiles || candidate);
+                draft=null;status=result?.status || '已保存';error='';
+                try { notify(); } catch (renderError) {
+                    status='已保存，但页面显示未能刷新。请重新加载酒馆。';
+                    return {...(result && typeof result==='object'?result:{}),status,renderWarning:String(renderError)};
+                }
+                return result || true;
+            } catch(e) {
+                error=e?.message || '保存失败，修改仍保留在当前草稿中。';
+                status='';
+                return false;
+            } finally {saving=false;}
+        }
+        function replaceSaved(profiles,mode=selected) {
+            if (draft||saving) return false;
+            saved=normalizePair(profiles);selected=MODES.includes(mode)?mode:selected;
+            notify();
+            return true;
+        }
+        return Object.freeze({state,begin,change,changeType,adoptTypeDefaults,rename,setFloors,setIcon,setWallpaper,selectMode,cancel,reset,save,replaceSaved,
+            saved:()=>clone(saved), isEditing:()=>!!draft, setError:msg=>{error=String(msg||'');}});
+    }
+    return Object.freeze({MODES,TYPE_KEYS,THEME_ICON_KEYS,WALLPAPER_FITTINGS,PALETTE_DEFAULT,SPECS,normalizeProfile,normalizePair,normalizeShadow,normalizeWallpaper,defaultTypography,create,clone});
+})();
+
+
+/* MODULE: profile-codec.js */
+/* Preserve original JSON and user CSS; own metadata lives in one replaceable CSS block. */
+const CLGAppearanceCodec = (() => {
+    const START='/* CLG122 MANAGED BEGIN */';
+    const END='/* CLG122 MANAGED END */';
+    const FIELDS=[
+        ['main','main_text_color','--SmartThemeBodyColor','main-text-color-picker'],
+        ['em','italics_text_color','--SmartThemeEmColor','italics-color-picker'],
+        ['quote','quote_text_color','--SmartThemeQuoteColor','quote-color-picker'],
+        ['underline','underline_text_color','--SmartThemeUnderlineColor','underline-color-picker'],
+        ['glass','blur_tint_color','--SmartThemeBlurTintColor','blur-tint-color-picker'],
+        ['border','border_color','--SmartThemeBorderColor','border-color-picker'],
+        ['reading','chat_tint_color','--SmartThemeChatTintColor','chat-tint-color-picker'],
+    ];
+    const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+    function parseColor(value) {
+        if(typeof value!=='string')return null;
+        if(/^#[\da-f]{6}$/i.test(value))return {hex:value.toUpperCase(),alpha:1};
+        if(/^#[\da-f]{8}$/i.test(value))return {hex:value.slice(0,7).toUpperCase(),alpha:parseInt(value.slice(7),16)/255};
+        const m=value.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*(\d*\.?\d+(?:e[+-]?\d+)?))?\s*\)$/i);
+        if(!m)return null;
+        return {hex:'#'+m.slice(1,4).map(n=>Math.round(clamp(Number(n),0,255)).toString(16).padStart(2,'0')).join('').toUpperCase(),
+            alpha:m[4]===undefined?1:clamp(Number(m[4]),0,1)};
+    }
+    function rgba(hex,alpha=1) {
+        return 'rgba('+[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(', ')+', '+alpha+')';
+    }
+    function alphaKey(key) {
+        return key==='glass'?'opacity':key==='border'?'borderOpacity':key==='reading'?'readingOpacity':key+'Opacity';
+    }
+    function stripManaged(css='') {
+        return String(css).replace(/\/\* CLG122 MANAGED BEGIN \*\/[\s\S]*?\/\* CLG122 MANAGED END \*\//g,'').trimEnd();
+    }
+    function readMetadata(theme) {
+        const match=String(theme?.custom_css||'').match(/\/\* CLG122 PROFILE:([^\r\n]*?) \*\//);
+        if(!match)return null;
+        try{
+            const data=JSON.parse(decodeURIComponent(match[1]));
+            return data?.version===122 && ['clg_a','clg_b'].includes(data.profile?.id)?data.profile:null;
+        }catch{return null;}
+    }
+    function cssValue(css,key) {
+        const plain=String(css||'').replace(/\/\*[\s\S]*?\*\//g,'');
+        const safe=key.replace(/[^a-zA-Z0-9_-]/g,'');
+        const matches=[...plain.matchAll(new RegExp(safe+'\\s*:\\s*([^;}]+)','g'))];
+        return matches.length?matches[matches.length-1][1].replace(/\s*!important\s*$/,'').trim():'';
+    }
+    function fromTheme(theme,mode,legacy={},liveNative=null,oldTypeControls=null) {
+        const meta=readMetadata(theme);
+        const stored=meta || legacy.refined?.profiles?.[mode];
+        let raw;
+        if(stored)raw=CLGProfileModel.clone(stored);
+        else{
+            raw={
+                palette:{...(legacy.palettes?.[mode]||{})},
+                typography:{...(legacy.typography||{})},
+                floors:legacy.floors ?? theme.mesIDDisplay_enabled ?? true,
+                types:oldTypeControls?.types || {},
+                optics:{enabled:true,soft:.12,depth:.18},
+            };
+            for(const [oldKey,key] of [['fontSize','bodySize'],['lineHeight','lineHeight']]){
+                if(raw.typography[key]===undefined && legacy[oldKey]!=null && Number.isFinite(Number(legacy[oldKey])))
+                    raw.typography[key]=Number(legacy[oldKey]);
+            }
+            for(const [key,spec] of Object.entries(CLGProfileModel.SPECS)){
+                if(raw.typography[key]!==undefined)continue;
+                const value=parseFloat(cssValue(theme.custom_css,spec[5]));
+                if(Number.isFinite(value))raw.typography[key]=value;
+            }
+            if(raw.typography.textAlign===undefined)raw.typography.textAlign=cssValue(theme.custom_css,'--clg-text-align')==='justify'?'justify':'left';
+            if(raw.typography.textStart===undefined)raw.typography.textStart=/^1\s*\/\s*-1$/.test(cssValue(theme.custom_css,'--clg-message-content-column'))?'edge':'name';
+            for(const key of ['name','floor','icon','veil']){
+                if(raw.palette[key]!==undefined)continue;
+                const color=parseColor(cssValue(theme.custom_css,'--clg-'+key+'-color'));
+                if(color)raw.palette[key]=color.hex;
+            }
+            if(raw.palette.veilOpacity===undefined){
+                const alpha=parseFloat(cssValue(theme.custom_css,'--clg-veil-opacity'));
+                if(Number.isFinite(alpha))raw.palette.veilOpacity=alpha;
+            }
+            const surface=parseColor(cssValue(theme.custom_css,'--clg-surface-floor'));
+            if(surface && raw.palette.surface===undefined)raw.palette.surface=surface.hex;
+            if(surface && raw.palette.surfaceOpacity===undefined)raw.palette.surfaceOpacity=surface.alpha;
+        }
+        raw.palette = raw.palette || {};
+        // Encoded themes own their native colors; old extension palettes may
+        // contain edits never explicitly written to the theme JSON.
+        for(const [key,nativeKey] of FIELDS){
+            const live=liveNative?parseColor(liveNative[nativeKey]):null;
+            const color=live||parseColor(theme[nativeKey]);
+            if(color && (stored || live || raw.palette[key]===undefined)){
+                raw.palette[key]=color.hex;
+                raw.palette[alphaKey(key)]=color.alpha;
+            }
+        }
+        if(Number.isFinite(liveNative?.blur_strength))raw.palette.blur=liveNative.blur_strength;
+        else if(stored || raw.palette.blur===undefined)raw.palette.blur=theme.blur_strength ?? 9;
+        if(typeof liveNative?.mesIDDisplay_enabled==='boolean')raw.floors=liveNative.mesIDDisplay_enabled;
+        else if(stored && typeof theme.mesIDDisplay_enabled==='boolean')raw.floors=theme.mesIDDisplay_enabled;
+        raw.name=theme.name;
+        return CLGProfileModel.normalizeProfile(raw,mode);
+    }
+    function variables(profile,mode) {
+        const p=profile.palette,t=profile.typography;
+        const values={
+            '--clg-profile-id':profile.id,'--clg-mode':mode,
+            '--clg-text-align':t.textAlign,'--clg-message-content-column':t.textStart==='edge'?'1 / -1':'2',
+            '--clg-veil-opacity':String(p.veilOpacity),'--clg-surface-floor':rgba(p.surface,p.surfaceOpacity),
+            '--SmartThemeBlurStrength':p.blur+'px','--blurStrength':String(p.blur),
+            '--clg-optic-rim':String(Math.min(1,p.borderOpacity*1.8)),
+            '--clg-optic-soft':String(profile.optics.soft*Math.min(1,p.borderOpacity*1.8)),
+            '--clg-optic-depth':String(profile.optics.depth),
+            '--clg-text-shadow':shadowValue(profile),
+        };
+        for(const [key,spec] of Object.entries(CLGProfileModel.SPECS))values[spec[5]]=t[key]+spec[4];
+        for(const key of ['name','floor','icon','veil'])values['--clg-'+key+'-color']=p[key];
+        for(const [key,,variable]of FIELDS)values[variable]=rgba(p[key],p[alphaKey(key)]??1);
+        return values;
+    }
+    function shadowValue(profile) {
+        const shadow=CLGProfileModel.normalizeShadow(profile?.shadow);
+        return shadow.enabled && shadow.strength>0 ?
+            '0 1px '+shadow.blur+'px '+rgba(shadow.color,shadow.strength) : 'none';
+    }
+    function shadowCSS() {
+        // Keep message readability separate from control/glass shadows. A
+        // native global noShadows rule may still be enabled; only these reading
+        // surfaces receive the explicit per-profile text-shadow override.
+        const scope='body :is(#chat .mes_text, #clg-appearance-dialog .clr-preview-body, #clg-appearance-dialog .clg-preview-body)';
+        const protectedArea=':is(pre,code,kbd,samp,svg,button,input,textarea,select,option,[role="button"],[contenteditable]:not([contenteditable="false"]),.menu_button,.mes_button,.fa,.fas,.far,.fab,.fal,.fad,.fat,[class*="fa-"],[data-fa-i2svg])';
+        const excluded=':not(:where('+protectedArea+','+protectedArea+' *))';
+        const reading=':where(p,q,em,i,strong,b,u,span,a,li,blockquote,h1,h2,h3,h4,h5,h6,dd,dt,figcaption,mark,small,sub,sup,s,del,ins,abbr,time,td,th)';
+        const rule='{text-shadow:var(--clg-text-shadow,none)!important}';
+        // text-shadow is inherited: an exclusion alone would still leak the
+        // parent's shadow into code and controls, so reset those subtrees.
+        return scope+rule+'\n'+scope+' '+reading+excluded+rule+'\n'+
+            scope+' '+protectedArea+','+scope+' '+protectedArea+' *{text-shadow:none!important}';
+    }
+    function typeCSS(profile) {
+        const selectors={quote:'q',em:'em, i',strong:'strong, b',underline:'u'};
+        const exclude=':not(:where(pre,pre *,code,code *,svg,svg *,.fa,.fas,.far,.fab,.fal,.fad,.fat,[class*="fa-"],[data-fa-i2svg],[contenteditable="true"],[contenteditable="true"] *))';
+        return Object.entries(profile.types).map(([key,item])=>{
+            const rules=[];
+            if(item.size!==null)rules.push('font-size:'+(item.size==='body'?'var(--clg-body-size)':item.size+'px')+'!important');
+            if(item.weight!==null)rules.push('font-weight:'+(item.weight==='body'?'var(--clg-body-weight)':item.weight)+'!important');
+            return rules.length?'body :is(#chat .mes_text, #clg-appearance-dialog .clr-preview-body, #clg-appearance-dialog .clg-preview-body) :is('+selectors[key]+')'+exclude+'{'+rules.join(';')+'}':'';
+        }).filter(Boolean).join('\n');
+    }
+    function profileCSS(profile,mode) {
+        return ':root{'+Object.entries(variables(profile,mode)).map(([k,v])=>k+':'+v+';').join('')+'}\n'+typeCSS(profile)+'\n'+shadowCSS();
+    }
+    function toTheme(original,profile,mode) {
+        const result=CLGProfileModel.clone(original);
+        result.name=profile.name;
+        for(const [key,nativeKey]of FIELDS)result[nativeKey]=rgba(profile.palette[key],profile.palette[alphaKey(key)]??1);
+        result.blur_strength=profile.palette.blur;
+        result.mesIDDisplay_enabled=profile.floors;
+        const metadata=encodeURIComponent(JSON.stringify({version:122,profile}));
+        result.custom_css=stripManaged(result.custom_css)+'\n\n'+START+'\n/* CLG122 PROFILE:'+metadata+' */\n'+profileCSS(profile,mode)+'\n'+END;
+        return result;
+    }
+    return Object.freeze({FIELDS,parseColor,rgba,alphaKey,stripManaged,readMetadata,cssValue,fromTheme,variables,typeCSS,shadowValue,shadowCSS,profileCSS,toTheme});
+})();
+
+
+/* MODULE: theme-adapter.js */
+/*
+ * CLG 1.2.2 native-theme bridge.
+ * Verified against SillyTavern release themes/settings endpoints.
+ * No writes occur until save() or persistSettings() is explicitly called.
+ * The server has per-file atomic writes, not a cross-file transaction.
+ */
+function createThemeAdapter({ context, report = () => {}, fetchImpl = globalThis.fetch.bind(globalThis) }) {
+    const MODES = ['light', 'dark'];
+    const PROFILE_IDS = { light: 'clg_a', dark: 'clg_b' };
+    let catalog = [];
+    let busy = false;
+    const copy = value => JSON.parse(JSON.stringify(value));
+    const error = (message, code = 'CLG_THEME_ERROR') => Object.assign(new Error(message), { code });
+
+    function stable(value) {
+        if (Array.isArray(value)) return value.map(stable);
+        if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(key => [key, stable(value[key])]));
+        return value;
+    }
+    function equivalent(a, b) {
+        return JSON.stringify(stable(a)) === JSON.stringify(stable(b));
+    }
+    function cssProperty(css, name) {
+        const clean = String(css || '').replace(/\/\*[\s\S]*?\*\//g, '');
+        const pattern = new RegExp('(?:^|[;{\\s])' + name + '\\s*:\\s*([^;}]+)', 'g');
+        let match;
+        let last = '';
+        while ((match = pattern.exec(clean))) last = match[1].replace(/\s*!important\s*$/, '').trim().replace(/^(['"])(.*)\1$/, '$2');
+        return last;
+    }
+    function readMarker(theme) {
+        const css = theme?.custom_css;
+        if (typeof css !== 'string') return null;
+        const explicit = cssProperty(css, '--clg-profile-id');
+        if (explicit === 'clg_a') return 'light';
+        if (explicit === 'clg_b') return 'dark';
+        if (cssProperty(css, '--clg-theme-id') !== 'clear-liquid-glass') return null;
+        const legacy = cssProperty(css, '--clg-mode');
+        return MODES.includes(legacy) ? legacy : null;
+    }
+    function isStable(theme, mode) {
+        return cssProperty(theme?.custom_css, '--clg-profile-id') === PROFILE_IDS[mode];
+    }
+    function normalizeName(name) {
+        if (typeof name !== 'string') throw error('主题名称必须是文字。', 'CLG_INVALID_NAME');
+        const result = name.trim();
+        if (!result || /^[. ]+$/.test(result)) throw error('请填写主题名称。', 'CLG_INVALID_NAME');
+        if (/[<>:"/\\|?*\u0000-\u001f\u0080-\u009f]/.test(result) || /[. ]$/.test(result)) {
+            throw error('主题名称不能含有 / \\ : * ? " < > | 或控制字符，也不能以句点结尾。', 'CLG_INVALID_NAME');
+        }
+        if (/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\..*)?$/i.test(result)) {
+            throw error('这个名称被操作系统保留，请换一个名称。', 'CLG_INVALID_NAME');
+        }
+        if (new TextEncoder().encode(result + '.json').length > 240) {
+            throw error('主题名称过长，请缩短后再保存。', 'CLG_INVALID_NAME');
+        }
+        return result;
+    }
+    function fileKey(name) {
+        // Conservative cross-platform collision check, including legacy unsafe names.
+        return String(name).replace(/[<>:"/\\|?*\u0000-\u001f\u0080-\u009f]/g, '')
+            .replace(/[. ]+$/g, '').normalize('NFC').toLocaleLowerCase('en-US');
+    }
+    function headers() {
+        const fn = context()?.getRequestHeaders;
+        if (typeof fn !== 'function') throw error('酒馆请求接口尚未就绪，请稍后重试。', 'CLG_CONTEXT_UNAVAILABLE');
+        return fn();
+    }
+    async function request(path, body, { timeout = 15000, json = false } = {}) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), Math.max(1, timeout));
+        try {
+            const response = await fetchImpl(path, {
+                method: 'POST', headers: headers(), body: JSON.stringify(body),
+                cache: 'no-store', credentials: 'same-origin', signal: controller.signal,
+            });
+            if (!response.ok) throw Object.assign(error('酒馆返回 HTTP ' + response.status + '。', 'CLG_HTTP_ERROR'), { status: response.status });
+            return json ? await response.json() : true;
+        } catch (cause) {
+            if (cause?.name === 'AbortError') throw error('酒馆请求超时；请检查连接后重试。', 'CLG_TIMEOUT');
+            throw cause;
+        } finally { clearTimeout(timer); }
+    }
+    async function readServer(options) {
+        const response = await request('/api/settings/get', {}, { ...options, json: true });
+        if (!Array.isArray(response.themes)) throw error('当前酒馆没有返回可识别的主题列表。', 'CLG_THEME_LIST_UNAVAILABLE');
+        const themes = response.themes.filter(item => item && typeof item === 'object' && typeof item.name === 'string');
+        let settings = response.settings;
+        if (typeof settings === 'string') {
+            try { settings = JSON.parse(settings); } catch { throw error('酒馆设置数据无法解析。', 'CLG_SETTINGS_INVALID'); }
+        }
+        return { themes, settings: settings && typeof settings === 'object' ? settings : {} };
+    }
+    async function refresh() {
+        catalog = copy((await readServer()).themes);
+        return list();
+    }
+    function list() { return copy(catalog); }
+    function uniqueByName(themes, name) {
+        const matches = themes.filter(theme => theme.name === name);
+        if (matches.length > 1) throw error('发现多个同名主题“' + name + '”，请先在原生主题列表中整理重复项。', 'CLG_AMBIGUOUS_THEME');
+        return matches[0] || null;
+    }
+    function resolve({ bindings = {}, activeName = context()?.powerUserSettings?.theme } = {}) {
+        const found = { light: null, dark: null };
+        const active = activeName ? uniqueByName(catalog, activeName) : null;
+        const activeUsesDual = cssProperty(active?.custom_css, '--clg-dual-profile') === '1';
+        const ambiguous = (mode, candidates) => error(
+            '配色 ' + (mode === 'light' ? 'A' : 'B') + ' 存在多个候选主题：' +
+            candidates.map(theme => '“' + theme.name + '”').join('、') +
+            '。请在原生主题列表选择要使用的主题，或先移出重复副本，再重新打开外观设置。',
+            'CLG_AMBIGUOUS_THEME',
+        );
+        for (const mode of MODES) {
+            const candidates = catalog.filter(theme => readMarker(theme) === mode);
+            const selected = candidates.filter(theme => theme.name === activeName);
+            const binding = typeof bindings[mode] === 'string' ? bindings[mode] : bindings[mode]?.themeName || bindings[mode]?.name;
+            const bound = candidates.filter(theme => theme.name === binding);
+            const stableCandidates = candidates.filter(theme => isStable(theme, mode));
+            const explicit = selected.length ? selected : bound.length ? bound : stableCandidates.length ? stableCandidates : [];
+            if (explicit.length === 1) { found[mode] = copy(explicit[0]); continue; }
+            if (explicit.length > 1) throw ambiguous(mode, explicit);
+            // The active Dual generation excludes older Light/Dark imports.
+            // Never choose a familiar filename over another current-generation copy.
+            const compatible = activeUsesDual ? candidates.filter(theme => cssProperty(theme.custom_css, '--clg-dual-profile') === '1') : candidates;
+            if (compatible.length > 1) throw ambiguous(mode, compatible);
+            if (compatible.length === 1) found[mode] = copy(compatible[0]);
+        }
+        return found;
+    }
+    function resolveByName(name) {
+        const theme = uniqueByName(catalog, name);
+        const mode = readMarker(theme);
+        return theme && mode ? { mode, theme: copy(theme) } : null;
+    }
+    function validateNames(themes, previous = {}, serverThemes = catalog) {
+        const nextNames = MODES.map(mode => normalizeName(themes?.[mode]?.name));
+        if (fileKey(nextNames[0]) === fileKey(nextNames[1])) {
+            throw error('两个主题需要不同的名称；仅大小写或 Unicode 编码不同也会产生冲突。', 'CLG_NAME_COLLISION');
+        }
+        const owned = new Set(MODES.map(mode => previous?.[mode]?.name).filter(Boolean));
+        for (const mode of MODES) {
+            const next = themes[mode];
+            const name = normalizeName(next.name);
+            if (name !== next.name) throw error('请去掉主题名称前后的空格。', 'CLG_INVALID_NAME');
+            if (readMarker(next) !== mode) throw error('主题内部标记与当前配色不一致，已停止保存。', 'CLG_PROFILE_ID_MISMATCH');
+            for (const other of serverThemes) {
+                if (!owned.has(other.name) && fileKey(other.name) === fileKey(name)) {
+                    throw error('名称“' + name + '”已被其他主题使用，请换一个名称。', 'CLG_NAME_COLLISION');
+                }
+            }
+        }
+    }
+    function syncOptions({ themes, removeNames = [], selectedName }) {
+        const select = document.getElementById('themes');
+        if (!select) return;
+        const records = MODES.map(mode => themes?.[mode]).filter(Boolean);
+        const keep = new Set(records.map(theme => theme.name));
+        for (const option of Array.from(select.options)) {
+            if (removeNames.includes(option.value) && !keep.has(option.value)) option.remove();
+        }
+        for (const theme of records) {
+            const matches = Array.from(select.options).filter(option => option.value === theme.name);
+            let option = matches.shift();
+            matches.forEach(duplicate => duplicate.remove());
+            if (!option) {
+                option = document.createElement('option');
+                option.value = theme.name;
+                select.append(option);
+            }
+            option.textContent = theme.name;
+            option.dataset.clgProfileId = PROFILE_IDS[readMarker(theme)];
+        }
+        if (typeof selectedName === 'string') select.value = selectedName;
+        // Never trigger native change: it saves and consults a private stale registry.
+    }
+    async function persistSettings(verifyExpected, { timeout = 15000 } = {}) {
+        if (typeof verifyExpected !== 'function') throw error('缺少保存校验函数。', 'CLG_VERIFY_REQUIRED');
+        const ctx = context();
+        if (typeof ctx?.saveSettingsDebounced !== 'function') throw error('酒馆保存接口尚未就绪。', 'CLG_CONTEXT_UNAVAILABLE');
+        const source = ctx.eventSource;
+        const event = (ctx.eventTypes || ctx.event_types)?.SETTINGS_UPDATED;
+        let wake;
+        let lastError;
+        const handler = () => wake?.();
+        if (source?.on && event) source.on(event, handler);
+        const deadline = Date.now() + timeout;
+        try {
+            ctx.saveSettingsDebounced();
+            while (Date.now() < deadline) {
+                await new Promise(resolve => {
+                    const timer = setTimeout(done, Math.min(900, Math.max(1, deadline - Date.now())));
+                    function done() { clearTimeout(timer); wake = undefined; resolve(); }
+                    wake = done;
+                });
+                if (Date.now() >= deadline) break;
+                try {
+                    const result = await readServer({ timeout: Math.min(8000, deadline - Date.now()) });
+                    if (verifyExpected(result.settings) === true) return result.settings;
+                } catch (cause) { lastError = cause; }
+            }
+            throw Object.assign(error('尚未确认设置已写入服务器。请保持页面打开并检查连接后重试。', 'CLG_SETTINGS_NOT_CONFIRMED'), { cause: lastError });
+        } finally {
+            if (source && event) {
+                if (typeof source.removeListener === 'function') source.removeListener(event, handler);
+                else if (typeof source.off === 'function') source.off(event, handler);
+            }
+            wake = undefined;
+        }
+    }
+    async function rollbackThemes(before, attempted) {
+        const failures = [];
+        const touchedKeys = new Set(attempted.map(theme => fileKey(theme.name)));
+        const oldTargets = before.filter(theme => touchedKeys.has(fileKey(theme.name)));
+        for (const old of oldTargets) {
+            try {
+                const current = (await readServer()).themes;
+                const exact = uniqueByName(current, old.name);
+                if (exact && equivalent(exact, old)) continue;
+                const aliases = current.filter(theme => fileKey(theme.name) === fileKey(old.name));
+                if (aliases.some(theme => !attempted.some(next => equivalent(theme, next)) && !equivalent(theme, old))) {
+                    throw error('主题在保存期间被其他操作改动，未覆盖“' + old.name + '”。');
+                }
+                await request('/api/themes/save', old);
+            } catch (cause) { failures.push('恢复“' + old.name + '”失败：' + cause.message); }
+        }
+        const originalNames = new Set(before.map(theme => theme.name));
+        for (const next of attempted) {
+            if (originalNames.has(next.name)) continue;
+            try {
+                const current = (await readServer()).themes;
+                const exact = uniqueByName(current, next.name);
+                if (!exact) continue;
+                if (!equivalent(exact, next)) throw error('新名称已被其他操作修改，未删除。');
+                await request('/api/themes/delete', { name: next.name });
+            } catch (cause) { failures.push('清理“' + next.name + '”失败：' + cause.message); }
+        }
+        try {
+            const current = (await readServer()).themes;
+            for (const old of oldTargets) {
+                const exact = uniqueByName(current, old.name);
+                if (!exact || !equivalent(exact, old)) failures.push('未能确认“' + old.name + '”已经恢复。');
+            }
+            catalog = copy(current);
+        } catch (cause) { failures.push('未能重新核验主题恢复结果：' + cause.message); }
+        return [...new Set(failures)];
+    }
+    async function save({ themes, previous, persist, rollbackSettings }) {
+        if (busy) throw error('上一项保存仍在进行，请稍候。', 'CLG_SAVE_BUSY');
+        if (typeof persist !== 'function') throw error('缺少手动保存回调，已停止写入。', 'CLG_PERSIST_REQUIRED');
+        const next = copy(themes);
+        const prior = copy(previous);
+        busy = true;
+        let before;
+        const attempted = [];
+        let persistAttempted = false;
+        try {
+            report('正在核对主题与名称…', { stage: 'preflight' });
+            before = (await readServer()).themes;
+            for (const mode of MODES) {
+                const old = prior?.[mode];
+                if (!old || readMarker(old) !== mode) throw error('缺少原主题快照，已停止保存以保护现有主题。', 'CLG_MISSING_SNAPSHOT');
+                const current = uniqueByName(before, old.name);
+                if (!current || !equivalent(current, old)) {
+                    throw error('主题“' + old.name + '”已在其他位置更改。请取消本次编辑并重新打开外观设置。', 'CLG_THEME_CONFLICT');
+                }
+            }
+            validateNames(next, prior, before);
+            for (const mode of MODES) {
+                const theme = next[mode];
+                if (equivalent(uniqueByName(before, theme.name), theme)) continue;
+                report('正在保存“' + theme.name + '”…', { stage: 'theme-save', mode });
+                attempted.push(copy(theme));
+                await request('/api/themes/save', theme);
+            }
+            const checked = (await readServer()).themes;
+            for (const mode of MODES) {
+                const readback = uniqueByName(checked, next[mode].name);
+                if (!readback || !equivalent(readback, next[mode])) {
+                    throw error('主题“' + next[mode].name + '”的保存结果不一致。', 'CLG_THEME_VERIFY_FAILED');
+                }
+            }
+            report('正在确认外观设置已保存…', { stage: 'settings-save' });
+            persistAttempted = true;
+            await persist();
+        } catch (cause) {
+            let rollbackErrors = [];
+            if (attempted.length || persistAttempted) report('保存未完成，正在核对并恢复原设置…', { stage: 'rollback' });
+            if (attempted.length && before) rollbackErrors = await rollbackThemes(before, attempted);
+            if (persistAttempted) {
+                if (typeof rollbackSettings === 'function') {
+                    try { await rollbackSettings(); } catch (rollbackError) { rollbackErrors.push('恢复原设置未确认：' + rollbackError.message); }
+                } else rollbackErrors.push('保存回调可能已写入设置，调用方需要恢复原设置。');
+            }
+            busy = false;
+            if (!attempted.length && !persistAttempted) throw cause;
+            throw Object.assign(error(
+                rollbackErrors.length ? '保存未完整完成，部分恢复操作尚未确认。请保留页面并检查连接。' : '保存失败，已恢复本次写入前的主题与设置。',
+                'CLG_SAVE_FAILED',
+            ), { cause, partial: rollbackErrors.length > 0, rollbackErrors, persistAttempted });
+        }
+        const warnings = [];
+        const cleanupPending = [];
+        const newNames = new Set(MODES.map(mode => next[mode].name));
+        for (const old of MODES.map(mode => prior[mode])) {
+            if (newNames.has(old.name)) continue;
+            try {
+                const current = (await readServer()).themes;
+                const oldRecord = uniqueByName(current, old.name);
+                if (!oldRecord) continue; // Case-only rename on a case-insensitive filesystem.
+                if (!equivalent(oldRecord, old)) throw error('旧名称在保存期间被其他操作修改，已保留。');
+                for (const mode of MODES) {
+                    const saved = uniqueByName(current, next[mode].name);
+                    if (!saved || !equivalent(saved, next[mode])) throw error('无法再次确认新主题完整，已保留旧名称。');
+                }
+                await request('/api/themes/delete', { name: old.name });
+            } catch (cause) {
+                cleanupPending.push(old.name);
+                warnings.push('新外观已保存；旧名称“' + old.name + '”尚未清理：' + cause.message);
+            }
+        }
+        try {
+            catalog = copy((await readServer()).themes);
+            for (const mode of MODES) {
+                if (!equivalent(uniqueByName(catalog, next[mode].name), next[mode])) warnings.push('保存后的主题“' + next[mode].name + '”可能又被其他操作修改，请重新打开设置核对。');
+            }
+        } catch (cause) {
+            warnings.push('新外观已保存，但最后一次列表核验未完成：' + cause.message);
+            catalog = before.filter(item => !MODES.some(mode => prior[mode].name === item.name)).concat(MODES.map(mode => copy(next[mode])));
+        }
+        busy = false;
+        return {
+            themes: copy(next), warnings, cleanupPending,
+            renamed: MODES.some(mode => next[mode].name !== prior[mode].name),
+        };
+    }
+    return { refresh, list, resolve, resolveByName, validateNames, normalizeName, syncOptions, save, persistSettings, readMarker, equivalent };
+}
+
+
+/* MODULE: settings-transaction.js */
+/* Explicit-save bridge: preview never calls this module. */
+function createCLGSettingsTransaction({context, adapter, key = 'clear_liquid_glass'}) {
+    const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+    const nativeKeys = ['theme','custom_css','blur_strength','mesIDDisplay_enabled', ...CLGAppearanceCodec.FIELDS.map(row => row[1])];
+    function prepare({theme, profile, mode, profiles, bindings, revision}) {
+        const ctx = context();
+        if (!ctx?.powerUserSettings || !ctx?.extensionSettings) throw new Error('酒馆设置尚未就绪。');
+        const power = ctx.powerUserSettings;
+        const extension = ctx.extensionSettings;
+        const before = Object.fromEntries(nativeKeys.map(name => [name, {has:Object.hasOwn(power,name),value:clone(power[name])}]));
+        const hadExtension = Object.hasOwn(extension,key);
+        const previousExtension = clone(extension[key]);
+        const nextExtension = clone(extension[key] || {});
+        if (!nextExtension.beforeRefined122) {
+            const backup = clone(nextExtension);
+            delete backup.beforeRefined122;
+            nextExtension.beforeRefined122 = backup;
+        }
+        nextExtension.schema = 2;
+        nextExtension.enabled = nextExtension.enabled !== false;
+        nextExtension.palettes = Object.fromEntries(['light','dark'].map(slot => [slot,clone(profiles[slot].palette)]));
+        nextExtension.typography = clone(profile.typography);
+        nextExtension.floors = profile.floors;
+        nextExtension.refined = {version:122,revision,active:mode,bindings:clone(bindings),profiles:clone(profiles)};
+        const assigned = Object.fromEntries(nativeKeys.map(name => [name,name==='theme'?theme.name:clone(theme[name])]));
+        let applied = false;
+        const equal = (a,b) => a === undefined || b === undefined ? a === b : adapter.equivalent(a,b);
+        function expected(settings) {
+            const p = settings?.power_user;
+            return !!p && equal(settings?.extension_settings?.[key],nextExtension) &&
+                nativeKeys.every(name => equal(p[name],assigned[name]));
+        }
+        async function commit() {
+            // Reject a local concurrent edit even before the adapter's HTTP readback.
+            if (nativeKeys.some(name => !equal(power[name],before[name].value)) || !equal(extension[key],previousExtension)) {
+                throw new Error('保存期间酒馆设置在其他位置发生了变化。请保留草稿，重新打开外观设置后再保存。');
+            }
+            for (const name of nativeKeys) {
+                if (assigned[name] === undefined) delete power[name];
+                else power[name] = clone(assigned[name]);
+            }
+            extension[key] = clone(nextExtension);
+            applied = true;
+            await adapter.persistSettings(expected);
+        }
+        async function rollback() {
+            if (!applied) return;
+            const concurrent = [];
+            for (const name of nativeKeys) {
+                if (!equal(power[name],assigned[name])) { concurrent.push(name); continue; }
+                if (before[name].has) power[name] = clone(before[name].value);
+                else delete power[name];
+            }
+            if (equal(extension[key],nextExtension)) {
+                if (hadExtension) extension[key] = clone(previousExtension);
+                else delete extension[key];
+            } else concurrent.push('外观设置');
+            const restoredPower = Object.fromEntries(nativeKeys.map(name => [name,clone(power[name])]));
+            const restoredExtension = clone(extension[key]);
+            await adapter.persistSettings(settings => !!settings?.power_user &&
+                nativeKeys.every(name => equal(settings.power_user[name],restoredPower[name])) &&
+                equal(settings?.extension_settings?.[key],restoredExtension));
+            if (concurrent.length) throw new Error('保留了保存期间的外部修改：' + concurrent.join('、') + '。');
+        }
+        return {commit,rollback,expected,assigned:clone(assigned),nextExtension:clone(nextExtension)};
+    }
+    return {prepare,nativeKeys:[...nativeKeys]};
+}
+
+
+/* MODULE: runtime-renderer.js */
+/* DOM-only draft rendering. Native settings and their editor remain untouched. */
+function createCLGRenderer({
+    context,
+    onExternalChange = () => {},
+    document: doc = globalThis.document,
+    MutationObserver: Observer = globalThis.MutationObserver,
+    codec = CLGAppearanceCodec,
+} = {}) {
+    if (!doc?.documentElement || !doc.body || !doc.head) throw new Error('页面尚未就绪，无法预览外观。');
+    if (!codec?.variables || !codec?.profileCSS || !codec?.stripManaged) throw new Error('外观渲染模块尚未就绪。');
+    // `context` is intentionally not read: preview must not mutate shared settings.
+    const nativeId = 'custom-style';
+    const profileId = 'clg-profile-style';
+    const nativeProperties = new Map((codec.FIELDS || []).map(([, key, variable]) => [variable, key]));
+    nativeProperties.set('--SmartThemeBlurStrength', 'blur_strength');
+    nativeProperties.set('--blurStrength', 'blur_strength');
+    const roots = new Map();
+    const classes = new Map();
+    const attributes = new Map();
+    const veils = new Map();
+    let active = false;
+    let nativeStyle = null;
+    let profileStyle = null;
+    let nativeObserver = null;
+    let wallpaperObserver = null;
+    let conflict = null;
+    let lastMode = null;
+    let lastProfileId = null;
+    let legacyBackgrounds = new Set();
+
+    function property(style, key) {
+        const value = style.getPropertyValue(key);
+        let present = value !== '';
+        for (let i = 0; !present && i < style.length; i++) present = style.item(i) === key;
+        return { value, priority: style.getPropertyPriority(key), present };
+    }
+    function sameProperty(a, b) {
+        return a.value === b.value && a.priority === b.priority && a.present === b.present;
+    }
+    function setRootProperty(key, value) {
+        const element = doc.documentElement;
+        if (!roots.has(element)) roots.set(element, new Map());
+        const records = roots.get(element);
+        if (!records.has(key)) records.set(key, { before: property(element.style, key), last: null });
+        const record = records.get(key);
+        const current = property(element.style, key);
+        // Native color pickers can change inline variables without changing
+        // custom CSS. A later authorized render adopts that newer baseline.
+        if (record.last && !sameProperty(current, record.last)) record.before = current;
+        if (element.style.getPropertyValue(key) !== value || element.style.getPropertyPriority(key) !== 'important') {
+            element.style.setProperty(key, value, 'important');
+        }
+        record.last = property(element.style, key);
+    }
+    function setBodyClass(key, enabled) {
+        const element = doc.body;
+        if (!classes.has(element)) classes.set(element, new Map());
+        const records = classes.get(element);
+        if (!records.has(key)) records.set(key, { before: element.classList.contains(key), last: null });
+        const record = records.get(key);
+        const current = element.classList.contains(key);
+        if (record.last !== null && current !== record.last) record.before = current;
+        if (element.classList.contains(key) !== enabled) element.classList.toggle(key, enabled);
+        record.last = enabled;
+    }
+    function attribute(element, key) {
+        return { present: element.hasAttribute(key), value: element.getAttribute(key) };
+    }
+    function sameAttribute(a, b) { return a.present === b.present && a.value === b.value; }
+    function setAttribute(element, key, value) {
+        if (!attributes.has(element)) attributes.set(element, new Map());
+        const records = attributes.get(element);
+        if (!records.has(key)) records.set(key, { before: attribute(element, key), last: null });
+        const record = records.get(key);
+        const current = attribute(element, key);
+        if (record.last && !sameAttribute(current, record.last)) record.before = current;
+        if (value === null) element.removeAttribute(key);
+        else if (element.getAttribute(key) !== value) element.setAttribute(key, value);
+        record.last = attribute(element, key);
+    }
+    function claimStyle(id) {
+        let node = doc.getElementById(id);
+        if (node && String(node.tagName).toLowerCase() !== 'style') throw new Error('样式节点“' + id + '”被其他内容占用。');
+        const exists = !!node;
+        if (!node) {
+            node = doc.createElement('style');
+            node.id = id;
+            doc.head.appendChild(node);
+        }
+        return { node, parent: node.parentNode, before: { exists, text: node.textContent || '' }, last: node.textContent || '' };
+    }
+    function writeStyle(record, text) {
+        // Set the marker before the DOM write. MutationObserver callbacks see
+        // the final text, even when several preview renders share one task.
+        record.last = text;
+        if (record.node.textContent !== text) record.node.textContent = text;
+    }
+    function notifyConflict(kind) {
+        if (conflict) return conflict;
+        const cause = Object.assign(new Error('原生主题样式已被其他操作修改。已停止外观预览，请重新打开外观设置。'), {
+            name: 'CLGRenderConflict', code: 'CLG_RENDER_CONFLICT', kind,
+        });
+        conflict = cause;
+        try { onExternalChange(cause); } catch { /* A notification cannot reclaim external CSS. */ }
+        return cause;
+    }
+    function checkNative() {
+        if (conflict) return conflict;
+        if (!active || !nativeStyle) return null;
+        const current = doc.getElementById(nativeId);
+        if (current !== nativeStyle.node) return notifyConflict('native-style-replaced');
+        if ((current.textContent || '') !== nativeStyle.last) return notifyConflict('native-style-content');
+        return null;
+    }
+    function observeNative() {
+        if (typeof Observer !== 'function') return;
+        nativeObserver = new Observer(() => { if (active) checkNative(); });
+        nativeObserver.observe(nativeStyle.node, { childList: true, characterData: true, subtree: true });
+        const parents = new Set([nativeStyle.node.parentNode, doc.head, doc.documentElement]);
+        for (const parent of parents) if (parent) nativeObserver.observe(parent, { childList: true });
+    }
+    function detectLegacyVeils(css) {
+        const found = new Set();
+        const plain = String(css || '').replace(/\/\*[\s\S]*?\*\//g, '');
+        // These two CLG variable names form the known old veil signature.
+        // Merely mentioning #bg1::after is never enough to suppress it.
+        for (const match of plain.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+            const declarations = match[2];
+            if (!/(?:^|;)\s*background(?:-color)?\s*:\s*var\(\s*--clg-veil-color(?:\s*[,)]|\s+$)/i.test(declarations)
+                || !/(?:^|;)\s*opacity\s*:\s*var\(\s*--clg-veil-opacity(?:\s*[,)]|\s+$)/i.test(declarations)) continue;
+            for (const id of ['bg1', 'bg2']) {
+                if (new RegExp('#' + id + '\\s*::?after\\b', 'i').test(match[1])) found.add(id);
+            }
+        }
+        return found;
+    }
+    function isVeil(node) { return node?.classList?.contains('clg-wallpaper-veil'); }
+    function syncWallpapers() {
+        if (!active || conflict) return;
+        const backgrounds = ['bg1', 'bg2'].map(id => doc.getElementById(id)).filter(Boolean);
+        for (const background of backgrounds) {
+            let node = veils.get(background);
+            if (node && node.parentNode !== background) veils.delete(background);
+            node = veils.get(background);
+            const existing = Array.from(background.children || []).find(isVeil);
+            if (!node && !existing) {
+                node = doc.createElement('div');
+                node.classList.add('clg-wallpaper-veil');
+                node.setAttribute('aria-hidden', 'true');
+                background.appendChild(node);
+                veils.set(background, node);
+            }
+            // An existing veil owned by another instance is left untouched.
+            const marker = 'data-clg-legacy-veil';
+            if (legacyBackgrounds.has(background.id)) setAttribute(background, marker, '');
+            else if (attributes.get(background)?.has(marker)) setAttribute(background, marker, null);
+        }
+        if (typeof Observer !== 'function') return;
+        if (!wallpaperObserver) wallpaperObserver = new Observer(() => {
+            if (!active) return;
+            if (!checkNative()) syncWallpapers();
+        });
+        wallpaperObserver.disconnect();
+        // Wallpaper replacement is shallow; chat mutations are never observed.
+        const parents = new Set([doc.documentElement, doc.body, ...backgrounds, ...backgrounds.map(node => node.parentNode)]);
+        for (const parent of parents) if (parent) wallpaperObserver.observe(parent, { childList: true });
+    }
+    function prepare({ profile, mode, theme } = {}) {
+        if (!profile || !theme || !['light', 'dark'].includes(mode)) throw new Error('当前主题数据不完整，无法预览。');
+        const values = codec.variables(profile, mode);
+        return {
+            profile, mode, theme, values,
+            nativeCSS: codec.stripManaged(theme.custom_css || ''),
+            profileCSS: codec.profileCSS(profile, mode),
+        };
+    }
+    function render(input) {
+        const pending = checkNative();
+        if (pending) throw pending;
+        const next = prepare(input);
+        if (!active) {
+            conflict = null;
+            try {
+                nativeStyle = claimStyle(nativeId);
+                profileStyle = claimStyle(profileId);
+                active = true;
+                observeNative();
+            } catch (cause) {
+                release();
+                throw cause;
+            }
+        }
+        writeStyle(nativeStyle, next.nativeCSS);
+        writeStyle(profileStyle, next.profileCSS);
+        for (const [key, value] of Object.entries(next.values)) setRootProperty(key, String(value));
+        setBodyClass('no-mesIDDisplay', !next.profile.floors);
+        setBodyClass('clg-refined-runtime', true);
+        setBodyClass('clg-optics-enabled', !!next.profile.optics?.enabled);
+        legacyBackgrounds = detectLegacyVeils(next.nativeCSS);
+        setBodyClass('clg-legacy-bg-veil', legacyBackgrounds.size > 0);
+        lastMode = next.mode;
+        lastProfileId = next.profile.id;
+        syncWallpapers();
+        return state();
+    }
+    function commitBaseline(input) {
+        const pending = checkNative();
+        if (pending) throw pending;
+        if (!active) throw new Error('外观预览尚未开始，无法更新保存基线。');
+        const next = prepare(input);
+        // Full saved CSS must survive disabling the extension. The separate
+        // runtime profile style and its important inline variables do not.
+        nativeStyle.before = { exists: true, text: String(next.theme.custom_css || '') };
+        for (const records of roots.values()) {
+            for (const [key, nativeKey] of nativeProperties) {
+                const record = records.get(key);
+                if (!record) continue;
+                const themeValue = next.theme[nativeKey];
+                const value = nativeKey === 'blur_strength' && Number.isFinite(Number(themeValue))
+                    ? String(Number(themeValue)) + (key === '--blurStrength' ? '' : 'px')
+                    : typeof themeValue === 'string' && themeValue ? themeValue : next.values[key];
+                if (value !== undefined) record.before = { ...record.before, value: String(value), present: true };
+            }
+        }
+        for (const records of classes.values()) {
+            const floor = records.get('no-mesIDDisplay');
+            if (floor) floor.before = !next.profile.floors;
+        }
+        return state();
+    }
+    function releaseStyle(record, id) {
+        if (!record || doc.getElementById(id) !== record.node || (record.node.textContent || '') !== record.last) return;
+        if (record.before.exists) {
+            if (record.node.textContent !== record.before.text) record.node.textContent = record.before.text;
+        } else {
+            const onlyId = Array.from(record.node.attributes || []).every(item => item.name === 'id');
+            if (onlyId && record.node.parentNode === record.parent) record.parent.removeChild(record.node);
+            else record.node.textContent = '';
+        }
+    }
+    function release() {
+        active = false;
+        nativeObserver?.disconnect();
+        wallpaperObserver?.disconnect();
+        nativeObserver = null;
+        wallpaperObserver = null;
+        releaseStyle(profileStyle, profileId);
+        releaseStyle(nativeStyle, nativeId);
+        for (const [element, records] of roots) for (const [key, record] of records) {
+            if (!record.last || !sameProperty(property(element.style, key), record.last)) continue;
+            if (record.before.present) element.style.setProperty(key, record.before.value, record.before.priority);
+            else element.style.removeProperty(key);
+        }
+        for (const [element, records] of classes) for (const [key, record] of records) {
+            if (element.classList.contains(key) === record.last) element.classList.toggle(key, record.before);
+        }
+        for (const [element, records] of attributes) for (const [key, record] of records) {
+            if (!record.last || !sameAttribute(attribute(element, key), record.last)) continue;
+            if (record.before.present) element.setAttribute(key, record.before.value);
+            else element.removeAttribute(key);
+        }
+        for (const [parent, node] of veils) {
+            if (node.parentNode !== parent) continue;
+            const ownedAttributes = node.getAttribute('class') === 'clg-wallpaper-veil'
+                && node.getAttribute('aria-hidden') === 'true'
+                && Array.from(node.attributes || []).every(item =>
+                    (item.name === 'class' && item.value === 'clg-wallpaper-veil') || (item.name === 'aria-hidden' && item.value === 'true'));
+            if (ownedAttributes && !node.childNodes.length) parent.removeChild(node);
+        }
+        roots.clear(); classes.clear(); attributes.clear(); veils.clear();
+        nativeStyle = null;
+        profileStyle = null;
+        conflict = null;
+        lastMode = null;
+        lastProfileId = null;
+        legacyBackgrounds = new Set();
+        return state();
+    }
+    function state() {
+        return Object.freeze({
+            active, conflict: !!conflict, conflicted: !!conflict,
+            error: conflict?.message || '', mode: lastMode, profileId: lastProfileId,
+            nativeStyleOwned: !!nativeStyle && doc.getElementById(nativeId) === nativeStyle.node && (nativeStyle.node.textContent || '') === nativeStyle.last,
+            veilCount: Array.from(veils, ([parent, node]) => node.parentNode === parent).filter(Boolean).length,
+        });
+    }
+    return Object.freeze({ render, release, commitBaseline, state });
+}
+
+
+/* MODULE: motion-controller.js */
+/* Clear 2.0 · presentation-only, interruptible motion. No settings are written here. */
+const createCLGMotionController = (() => {
+    const EASE = 'cubic-bezier(.22,1,.36,1)';
+    const EXIT = 'cubic-bezier(.4,0,.8,.6)';
+    const contains = (root, node) => root === node || !!root?.contains?.(node);
+    const numeric = value => Number.parseFloat(value) || 0;
+
+    return function createCLGMotionController(options = {}) {
+        const view = options.view || globalThis.window || globalThis;
+        const media = view.matchMedia?.('(prefers-reduced-motion: reduce)');
+        const active = new Map();
+        const scopes = new Map();
+        const bindings = new Map();
+        let destroyed = false;
+
+        function reduced() {
+            let preference = false;
+            try { preference = !!options.reducedMotion?.(); } catch { preference = true; }
+            return preference || !!media?.matches;
+        }
+        function scope(node) {
+            if (!node?.setAttribute) return;
+            if (!scopes.has(node)) scopes.set(node, {
+                scope: node.getAttribute('data-clg-motion-scope'),
+                motion: node.getAttribute('data-clg-motion'),
+                input: node.getAttribute('data-clg-input'),
+            });
+            node.setAttribute('data-clg-motion-scope', '');
+            node.setAttribute('data-clg-motion', reduced() ? 'reduced' : 'full');
+        }
+        function computed(node, property, fallback) {
+            try {
+                const value = view.getComputedStyle?.(node)?.[property];
+                return value && value !== 'none' ? value : fallback;
+            } catch { return fallback; }
+        }
+        function settle(record, completed) {
+            if (!record || record.done) return;
+            record.done = true;
+            if (active.get(record.key) === record) active.delete(record.key);
+            clearTimeout(record.timer);
+            for (const remove of record.observers) {
+                try { remove(); } catch { /* A detached animation target may be gone. */ }
+            }
+            for (const animation of record.animations) {
+                try { animation.cancel(); } catch { /* Already detached. */ }
+            }
+            try {
+                record.cleanup?.();
+                if (completed && !destroyed) record.commit?.();
+                record.resolve(completed && !destroyed);
+            } catch (error) { record.reject(error); }
+        }
+        function completion(animation, record) {
+            let finished;
+            try { finished = animation?.finished; } catch { /* Partial WAAPI getter. */ }
+            if (finished && typeof finished.then === 'function') {
+                const promise = Promise.resolve(finished);
+                // Another element in this transition may reject creation later.
+                promise.catch(() => {});
+                return promise;
+            }
+            // Some engines expose Element.animate() before Animation.finished.
+            // An undefined/non-Promise property is not a completion signal.
+            if (typeof animation?.addEventListener !== 'function' || typeof animation?.removeEventListener !== 'function') return null;
+            let resolve;
+            const promise = new Promise(done => { resolve = done; });
+            const ended = () => resolve();
+            const remove = () => {
+                animation.removeEventListener('finish', ended);
+                animation.removeEventListener('cancel', ended);
+            };
+            try {
+                animation.addEventListener('finish', ended);
+                animation.addEventListener('cancel', ended);
+                record.observers.push(remove);
+                return promise;
+            } catch {
+                try { remove(); } catch { /* Timer remains the fallback. */ }
+                return null;
+            }
+        }
+        function run(key, specs, settings = {}) {
+            settle(active.get(key), false);
+            if (destroyed) {
+                settings.cleanup?.();
+                return Promise.resolve(false);
+            }
+            const record = { key, animations: [], observers: [], cleanup: settings.cleanup, commit: settings.commit, intent: settings.intent, done: false };
+            record.promise = new Promise((resolve, reject) => { record.resolve = resolve; record.reject = reject; });
+            active.set(key, record);
+            const duration = reduced() ? 0 : settings.duration || 0;
+            if (!duration || !specs.length || specs.some(spec => typeof spec.node?.animate !== 'function')) {
+                settle(record, true);
+                return record.promise;
+            }
+            try {
+                const completions = [];
+                for (const spec of specs) {
+                    const animation = spec.node.animate(spec.frames, {
+                        duration, easing: settings.easing || EASE, fill: 'both',
+                    });
+                    record.animations.push(animation);
+                    completions.push(completion(animation, record));
+                }
+                // A fallback prevents an interrupted document/browser lifecycle from
+                // leaving a dialog open or a page snapshot retained indefinitely.
+                record.timer = setTimeout(() => settle(record, active.get(key) === record), duration + 100);
+                // Every animation must be observable; otherwise the existing
+                // duration watchdog completes the group without cutting it short.
+                if (completions.every(Boolean)) Promise.all(completions).then(
+                        () => settle(record, active.get(key) === record),
+                        () => { if (!record.done) settle(record, active.get(key) === record); },
+                    );
+            } catch {
+                // Unsupported WAAPI or a detached node still completes the intent.
+                settle(record, true);
+            }
+            return record.promise;
+        }
+        function panelFrames(node, entering, kind, interrupted) {
+            const rest = computed(node, 'transform', 'translate3d(0,0,0) scale(1)');
+            if (kind === 'prompt') {
+                const distant = rest + ' translate3d(0,14px,0) scale(.98)';
+                return [interrupted || { transform: entering ? distant : rest, opacity: entering ? 0 : 1 },
+                    { transform: entering ? rest : distant, opacity: entering ? 1 : 0 }];
+            }
+            // Leave the glass opacity/blur alone. Move the panel completely past
+            // its entry edge, including sheets anchored away from a viewport edge.
+            const rect = node.getBoundingClientRect();
+            const shift = kind === 'page'
+                ? 'translate3d(' + Math.ceil(Math.max(rect.width, view.innerWidth - rect.left)) + 'px,0,0)'
+                : 'translate3d(0,' + Math.ceil(Math.max(rect.height, view.innerHeight - rect.top)) + 'px,0)';
+            const distant = shift + ' ' + rest;
+            return [{ transform: interrupted?.transform || (entering ? distant : rest) }, { transform: entering ? rest : distant }];
+        }
+        function show(node, settings = {}) {
+            if (destroyed || !node) return Promise.resolve(false);
+            const previous = active.get(node);
+            if (previous?.intent === 'show') return previous.promise;
+            const interrupted = previous ? { transform: computed(node, 'transform', 'none'), opacity: computed(node, 'opacity', '1') } : null;
+            settle(previous, false);
+            scope(node);
+            try {
+                if (settings.show) settings.show();
+                else if (typeof node.showModal === 'function') { if (!node.open) node.showModal(); }
+                else node.hidden = false;
+            } catch (error) { return Promise.reject(error); }
+            const specs = settings.immediate ? [] : [{ node, frames: panelFrames(node, true, settings.kind, interrupted) }];
+            return run(node, specs, {
+                intent: 'show', duration: settings.kind === 'prompt' ? 210 : settings.kind === 'page' ? 280 : 310,
+                commit: settings.onFinish,
+            });
+        }
+        function hide(node, settings = {}) {
+            if (destroyed || !node) return Promise.resolve(false);
+            const previous = active.get(node);
+            if (previous?.intent === 'hide') return previous.promise;
+            const interrupted = previous ? { transform: computed(node, 'transform', 'none'), opacity: computed(node, 'opacity', '1') } : null;
+            settle(previous, false);
+            scope(node);
+            const frames = panelFrames(node, false, settings.kind, interrupted);
+            return run(node, [{ node, frames }], {
+                intent: 'hide', duration: settings.kind === 'page' ? 280 : settings.kind === 'prompt' ? 150 : 200,
+                easing: settings.kind === 'page' ? EASE : EXIT,
+                commit: () => {
+                    if (settings.hide) settings.hide();
+                    else if (typeof node.close === 'function') { if (node.open) node.close(); }
+                    else node.hidden = true;
+                    settings.onFinish?.();
+                },
+            });
+        }
+        function pages(host, { outgoing, incoming, direction = 'forward', cleanup } = {}) {
+            if (!incoming) return Promise.resolve(false);
+            const forward = direction !== 'back';
+            // Both viewports have the same width. Equal travel keeps their
+            // painted rectangles side by side throughout push and pop.
+            const center = { transform: 'translate3d(0,0,0)' };
+            const left = { transform: 'translate3d(-100%,0,0)' };
+            const right = { transform: 'translate3d(100%,0,0)' };
+            const specs = [{ node: incoming, frames: [forward ? right : left, center] }];
+            if (outgoing) specs.push({ node: outgoing, frames: [
+                center, forward ? left : right,
+            ] });
+            return run(host, specs, { intent: 'pages', duration: 280, cleanup });
+        }
+        function returnToMenu(menu, child, retire, focus, listScroll) {
+            const doc = menu.ownerDocument;
+            const appearance = child.tagName === 'DIALOG';
+            const sourceRect = child.getBoundingClientRect();
+            const menuList = menu.querySelector('#clg-menu-list');
+            function focusMenu(node) {
+                menuList.scrollTop = listScroll;
+                if (node && menuList.contains(node)) {
+                    const item = node.getBoundingClientRect(), list = menuList.getBoundingClientRect();
+                    // WebKit can scroll to an offscreen focused row on the next
+                    // frame despite preventScroll. The header is always visible.
+                    if (item.top < list.top - 1 || item.bottom > list.bottom + 1) node = menu.querySelector('.clg-menu-done');
+                }
+                node?.focus({ preventScroll: true });
+                menuList.scrollTop = listScroll;
+            }
+            const immediate = () => {
+                retire();
+                if (!menu.open) menu.showModal();
+                focusMenu(focus);
+                return Promise.resolve(true);
+            };
+            if (reduced() || !sourceRect.width || !sourceRect.height ||
+                !menu.animate || !child.showPopover || !child.hidePopover || child.hasAttribute('popover')) return immediate();
+
+            // Keep every native descendant in its original DOM/scroll container.
+            // Temporarily promote the real surface to a paint-only top-layer
+            // item over the single modal glass sheet. Only our menu rows move.
+            const childState = view.getComputedStyle(child);
+            const sourceDisplay = childState.display;
+            const sourceFlexDirection = childState.flexDirection;
+            const sourceColor = childState.color;
+            const sourceOverflowX = childState.overflowX;
+            const sourceOverflowY = childState.overflowY;
+            const material = style => ({
+                backgroundImage: style.backgroundImage, backgroundColor: style.backgroundColor,
+                borderColor: style.borderColor, borderRadius: style.borderRadius,
+                backdropFilter: style.backdropFilter || style.webkitBackdropFilter || 'none',
+            });
+            const startMaterial = material(childState);
+            const sourceRadius = childState.borderTopLeftRadius;
+            const scrollNode = appearance ? child.querySelector('#clg-settings-scroll') : child;
+            const scrollTop = scrollNode?.scrollTop || 0;
+            const scrollLeft = scrollNode?.scrollLeft || 0;
+            const oldInert = child.inert;
+            const saved = [];
+            let focusAfterReturn;
+            function temporary(el, properties) {
+                // A plain inline "top" or "background-color" may have no
+                // serializable shorthand. Record the actual changed longhands.
+                const before = doc.createElement('div').style;
+                before.cssText = el.style.cssText;
+                for (const [name, value] of Object.entries(properties)) el.style.setProperty(name, value, 'important');
+                for (const name of new Set([...before, ...el.style])) {
+                    const value = before.getPropertyValue(name), priority = before.getPropertyPriority(name);
+                    const applied = el.style.getPropertyValue(name), appliedPriority = el.style.getPropertyPriority(name);
+                    if (applied !== value || appliedPriority !== priority) saved.push([el, name, value, priority, applied, appliedPriority]);
+                }
+            }
+            const page = doc.createElement('div');
+            const header = menu.querySelector('.clg-settings-header');
+            const resize = () => settle(active.get(menu), true);
+            const restore = () => {
+                const currentFocus = doc.activeElement;
+                focusAfterReturn = page.contains(currentFocus) ? currentFocus :
+                    currentFocus === doc.body || currentFocus === menu ? focus : null;
+                view.removeEventListener('resize', resize);
+                view.visualViewport?.removeEventListener('resize', resize);
+                if (child.matches(':popover-open')) child.hidePopover();
+                child.removeAttribute('popover');
+                child.removeAttribute('data-clg-return-page');
+                child.inert = oldInert;
+                menu.removeAttribute('data-clg-returning');
+                if (page.parentNode) {
+                    menu.insertBefore(header, page);
+                    menu.insertBefore(menuList, page);
+                    page.remove();
+                }
+                for (const [el, name, value, priority, applied, appliedPriority] of saved.reverse()) {
+                    if (el.style.getPropertyValue(name) !== applied || el.style.getPropertyPriority(name) !== appliedPriority) continue;
+                    if (value) el.style.setProperty(name, value, priority);
+                    else el.style.removeProperty(name);
+                }
+                if (scrollNode) { scrollNode.scrollTop = scrollTop; scrollNode.scrollLeft = scrollLeft; }
+                retire();
+                menuList.scrollTop = listScroll;
+            };
+            try {
+                cancel(child);
+                // Keep the child laid out while its modal flag is cleared.
+                temporary(child, { display: sourceDisplay, 'flex-direction': sourceFlexDirection });
+                if (appearance && child.open) child.close();
+                if (!menu.open) menu.showModal();
+                const goal = menu.getBoundingClientRect();
+                const menuState = view.getComputedStyle(menu);
+                const endMaterial = material(menuState);
+                const goalRadius = menuState.borderTopLeftRadius;
+                const borders = ['Top','Right','Bottom','Left'].map(side => menuState['border' + side + 'Width']);
+                const px = value => value + 'px';
+                const move = (x, y) => 'translate3d(' + px(x) + ',' + px(y) + ',0)';
+                const clip = (right, bottom, left, radius) => 'inset(0px ' + px(right) + ' ' + px(bottom) + ' ' + px(left) + ' round ' + radius + ')';
+
+                menu.setAttribute('data-clg-returning', appearance ? 'appearance' : 'native');
+                page.setAttribute('data-clg-return-page', 'menu');
+                page.style.cssText = 'left:-' + borders[3] + ';top:-' + borders[0] +
+                    ';width:' + px(goal.width) + ';height:' + px(goal.height) + ';padding:' + borders.join(' ');
+                menu.insertBefore(page, header);
+                page.append(header, menuList);
+                menuList.scrollTop = listScroll;
+                temporary(menu, { inset: '0 auto auto 0', margin: '0', 'min-width': '0', 'min-height': '0',
+                    'max-width': 'none', 'max-height': 'none', 'box-sizing': 'border-box' });
+                temporary(child, { position: 'fixed', inset: '0 auto auto 0', margin: '0',
+                    width: px(sourceRect.width), height: px(sourceRect.height), 'box-sizing': 'border-box',
+                    'min-width': '0', 'min-height': '0', 'max-width': 'none', 'max-height': 'none',
+                    color: sourceColor, background: 'transparent', 'border-color': 'transparent',
+                    'border-radius': '0', 'box-shadow': 'none', 'backdrop-filter': 'none', '-webkit-backdrop-filter': 'none',
+                    'overflow-x': sourceOverflowX, 'overflow-y': sourceOverflowY, 'pointer-events': 'none', transition: 'none' });
+                child.setAttribute('data-clg-return-page', 'child');
+                child.inert = true;
+                child.setAttribute('popover', 'manual');
+                child.showPopover();
+                if (scrollNode) { scrollNode.scrollTop = scrollTop; scrollNode.scrollLeft = scrollLeft; }
+                focusMenu(focus);
+                view.addEventListener('resize', resize);
+                view.visualViewport?.addEventListener('resize', resize);
+                return run(menu, [
+                    { node: menu, frames: [
+                        { width: px(sourceRect.width), height: px(sourceRect.height), transform: move(sourceRect.left, sourceRect.top), ...startMaterial },
+                        { width: px(goal.width), height: px(goal.height), transform: move(goal.left, goal.top), ...endMaterial },
+                    ] },
+                    { node: page, frames: [{ transform: move(-goal.width, 0) }, { transform: move(0, 0) }] },
+                    { node: child, frames: [
+                        { transform: move(sourceRect.left, sourceRect.top), clipPath: clip(0, 0, 0, sourceRadius) },
+                        { transform: move(goal.right, goal.top), clipPath: clip(sourceRect.width, sourceRect.height - goal.height, -goal.width, goalRadius) },
+                    ] },
+                ], { intent: 'return', duration: 280, cleanup: restore, commit: () => {
+                    if (!menu.open) return;
+                    focusMenu(focusAfterReturn);
+                } });
+            } catch {
+                restore();
+                if (!menu.open) menu.showModal();
+                focusMenu(focus);
+                return Promise.resolve(true);
+            }
+        }
+        function feedback(node, { kind = 'theme' } = {}) {
+            if (destroyed || !node) return Promise.resolve(false);
+            const frames = kind === 'saved' ? [
+                { transform: 'scale(1)', opacity: 1 },
+                { transform: 'scale(1.035)', opacity: 1, offset: .38 },
+                { transform: 'scale(1)', opacity: 1 },
+            ] : [
+                { transform: 'scale(.91)', opacity: .55 },
+                { transform: 'scale(1)', opacity: 1 },
+            ];
+            return run(node, [{ node, frames }], { intent: 'feedback', duration: kind === 'saved' ? 320 : 210 });
+        }
+        function details(node, open) {
+            if (destroyed || !node) return Promise.resolve(false);
+            const previous = active.get(node);
+            const start = node.getBoundingClientRect().height;
+            settle(previous, false);
+            const originalOverflow = node.style.overflow;
+            node.setAttribute('data-clg-details-target', String(!!open));
+            node.open = true;
+            const style = view.getComputedStyle?.(node) || {};
+            const borders = numeric(style.borderTopWidth) + numeric(style.borderBottomWidth);
+            const summary = node.querySelector('summary');
+            const collapsed = (summary?.getBoundingClientRect().height || 44) + numeric(style.paddingTop) + numeric(style.paddingBottom) + borders;
+            const expanded = Math.max(node.getBoundingClientRect().height, node.scrollHeight + borders);
+            node.style.overflow = 'hidden';
+            return run(node, [{ node, frames: [{ height: start + 'px' }, { height: (open ? expanded : collapsed) + 'px' }] }], {
+                intent: open ? 'expand' : 'collapse', duration: open ? 250 : 210,
+                cleanup: () => { node.style.overflow = originalOverflow; node.open = !!open; },
+            });
+        }
+        function refresh(root) {
+            if (!root) return;
+            for (const input of root.querySelectorAll?.('input[type="range"]') || []) {
+                const min = Number(input.min || 0), max = Number(input.max || 100), value = Number(input.value);
+                const progress = max > min && Number.isFinite(value) ? Math.max(0, Math.min(100, (value - min) / (max - min) * 100)) : 0;
+                input.style.setProperty('--clg-range-progress', progress + '%');
+            }
+        }
+        function bind(root) {
+            if (!root || destroyed) return () => {};
+            const existing = bindings.get(root);
+            if (existing) {
+                existing.references++;
+                let released = false;
+                return () => { if (!released) { released = true; unbind(root); } };
+            }
+            scope(root);
+            const listeners = [];
+            let pressed;
+            let point;
+            const add = (target, type, handler, capture = false) => {
+                if (!target?.addEventListener) return;
+                target.addEventListener(type, handler, capture);
+                listeners.push(() => target.removeEventListener(type, handler, capture));
+            };
+            const clear = () => { pressed?.classList.remove('clg-pressed'); pressed = undefined; point = undefined; };
+            const isRange = node => node?.matches?.('input[type="range"]');
+            add(root, 'pointerdown', event => {
+                if (event.button != null && event.button !== 0) return;
+                clear();
+                root.setAttribute('data-clg-input', 'pointer');
+                const target = event.target?.closest?.('button, summary, input[type="range"], input.clr-switch');
+                if (!target || !contains(root, target) || target.disabled || target.closest('[inert], [aria-hidden="true"]')) return;
+                pressed = target;
+                point = { x: event.clientX, y: event.clientY, id: event.pointerId };
+                target.classList.add('clg-pressed');
+            }, true);
+            add(root, 'pointermove', event => {
+                if (pressed && point && !isRange(pressed) && Math.hypot(event.clientX - point.x, event.clientY - point.y) > 9) clear();
+            }, true);
+            add(root, 'scroll', () => { if (!isRange(pressed)) clear(); }, true);
+            add(root, 'keydown', event => {
+                if (['Tab', 'Enter', ' ', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
+                    clear(); root.setAttribute('data-clg-input', 'keyboard');
+                }
+            }, true);
+            add(root, 'input', event => { if (isRange(event.target)) refresh(event.target.parentElement || root); }, true);
+            const release = event => { if (!point || event.pointerId == null || point.id === event.pointerId) clear(); };
+            add(root.ownerDocument || view, 'pointerup', release, true);
+            add(root.ownerDocument || view, 'pointercancel', release, true);
+            add(view, 'blur', clear);
+            bindings.set(root, { references: 1, clear, release: () => { clear(); listeners.forEach(remove => remove()); } });
+            refresh(root);
+            let released = false;
+            return () => { if (!released) { released = true; unbind(root); } };
+        }
+        function unbind(root) {
+            const binding = bindings.get(root);
+            if (!binding || --binding.references > 0) return;
+            binding.release(); bindings.delete(root);
+        }
+        function cancel(root) {
+            for (const [key, record] of Array.from(active)) if (!root || contains(root, key)) settle(record, false);
+            for (const [key, binding] of bindings) if (!root || contains(root, key)) binding.clear();
+        }
+        function sync() {
+            if (destroyed) return;
+            const limited = reduced();
+            for (const node of scopes.keys()) node.setAttribute('data-clg-motion', limited ? 'reduced' : 'full');
+            if (limited) for (const record of Array.from(active.values())) settle(record, true);
+        }
+        function destroy() {
+            if (destroyed) return;
+            destroyed = true;
+            cancel();
+            for (const binding of bindings.values()) binding.release();
+            bindings.clear();
+            if (media?.removeEventListener) media.removeEventListener('change', sync);
+            else media?.removeListener?.(sync);
+            for (const [node, saved] of scopes) for (const [key, value] of Object.entries(saved)) {
+                const attr = key === 'scope' ? 'data-clg-motion-scope' : 'data-clg-' + key;
+                if (value == null) node.removeAttribute(attr); else node.setAttribute(attr, value);
+            }
+            scopes.clear();
+        }
+        if (media?.addEventListener) media.addEventListener('change', sync);
+        else media?.addListener?.(sync);
+        return { show, hide, pages, returnToMenu, details, feedback, bind, refresh, reduced, sync, cancel, destroy };
+    };
+})();
+
+
+/* MODULE: refined-ui.js */
+/* Clear 2.0 · iOS-style settings navigation. Presentation only; api owns drafts and persistence. */
+const createRefinedUI = (() => {
+    const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const number = (value, fallback = 0) => Number.isFinite(Number(value)) ? Number(value) : fallback;
+    const hex = value => /^#[0-9a-f]{6}$/i.test(value || '') ? value.toUpperCase() : '#808080';
+    const round = value => String(Math.round(number(value) * 100) / 100);
+    const COLORS = {
+        main: { title: '普通文字', alpha: 'mainOpacity' },
+        quote: { title: '引号对白', alpha: 'quoteOpacity' },
+        em: { title: '原文斜体', alpha: 'emOpacity' },
+        underline: { title: '下划线文字', alpha: 'underlineOpacity' },
+        name: { title: '角色名称' }, floor: { title: '楼层编号' }, icon: { title: '按钮图标' },
+        glass: { title: '玻璃基色', alpha: 'opacity' }, border: { title: '玻璃边缘', alpha: 'borderOpacity' },
+        reading: { title: '阅读底色', alpha: 'readingOpacity' }, surface: { title: '面板底色', alpha: 'surfaceOpacity' },
+        veil: { title: '背景遮罩颜色', alpha: 'veilOpacity' },
+        shadow: { title: '阴影颜色' },
+    };
+    const TYPES = { quote: '引号内文字', em: '原文斜体', strong: '原文加粗', underline: '下划线文字' };
+    const TYPO_LABELS = {
+        bodySize: '正文字号', bodyWeight: '正文粗细', nameSize: '名称字号', nameWeight: '名称粗细',
+        floorSize: '编号字号', floorWeight: '编号粗细', lineHeight: '行间距', messageGap: '消息间距',
+        paragraphGap: '段落间距', letterSpacing: '字间距', sidePadding: '左右留白',
+        nameFloorGap: '名称与编号间距', contentWidth: '桌面内容宽度',
+    };
+    const ICONS = {
+        back: '<path d="m15 5-7 7 7 7"/>', chevron: '<path d="m9 5 7 7-7 7"/>',
+        type: '<path d="M5 5h14M12 5v15M8 20h8"/><path d="M4 5v3m16-3v3"/>',
+        color: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M3.5 12h17"/><path d="M6 6l12 12M6 18 18 6"/>',
+        glass: '<rect x="4" y="4" width="16" height="16" rx="5"/><path d="M8 7h5M7 8v4M17 13v3"/>',
+        check: '<path d="m5 12 4 4L19 6"/>', close: '<path d="m6 6 12 12M6 18 18 6"/>',
+        pencil: '<path d="m5 16-1 4 4-1L20 7l-3-3L5 16Z"/><path d="m14 7 3 3"/>',
+        theme: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17"/>',
+        quote: '<path d="M9 6H5v6h4v6H3m18-12h-4v6h4v6h-6"/>',
+        em: '<path d="M10 4h9M5 20h9M15 4 9 20"/>',
+        strong: '<path d="M7 4h6a4 4 0 0 1 0 8H7m0 0h7a4 4 0 0 1 0 8H7V4"/>',
+        underline: '<path d="M6 4v7a6 6 0 0 0 12 0V4M4 21h16"/>',
+        wallpaper: '<rect x="3" y="4" width="18" height="16" rx="4"/><circle cx="8" cy="9" r="1.5"/><path d="m4 17 5-5 4 4 3-3 4 4"/>',
+    };
+    const svg = key => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[key] || ICONS.chevron) + '</svg>';
+    function colorRgba(color, alpha = 1) {
+        const v = hex(color).slice(1);
+        return 'rgba(' + parseInt(v.slice(0, 2), 16) + ',' + parseInt(v.slice(2, 4), 16) + ',' + parseInt(v.slice(4, 6), 16) + ',' + Math.max(0, Math.min(1, number(alpha, 1))) + ')';
+    }
+    function parseHex(color) {
+        const v = hex(color).slice(1);
+        return [0, 2, 4].map(index => parseInt(v.slice(index, index + 2), 16));
+    }
+    function options(items, value) {
+        return items.map(([id, label]) => '<option value="' + html(id) + '"' + (String(value) === String(id) ? ' selected' : '') + '>' + html(label) + '</option>').join('');
+    }
+    function createRefinedUI(dialog, api) {
+        let stack = [{ route: 'home', scroll: 0 }];
+        let abort;
+        let previewOpen = true;
+        let releaseMotion;
+        let activePage;
+        let scrollFrame;
+        let renderRevision = 0;
+        let pageTransition;
+        let refreshPending = false;
+        let confirmClosing = false;
+        let confirmResolve;
+        let confirmReturnFocus;
+        let localError = '';
+        let destroyed = false;
+        let renderInProgress = false;
+        let savePending = false;
+        let adoptingTypes = false;
+        let adoptionRenderPending = false;
+        let wallpaperItems = [];
+        let wallpaperLoadState = 'idle';
+        let wallpaperLoadError = '';
+        let wallpaperRequest = 0;
+        const view = dialog.ownerDocument?.defaultView || globalThis;
+        const ownsMotion = !api.motion;
+        let motion = api.motion || (typeof createCLGMotionController === 'function' ? createCLGMotionController({ reducedMotion: () => !!api.reducedMotion?.(), view }) : null);
+        const route = () => stack[stack.length - 1].route;
+        const state = () => api.getState();
+        const profile = () => state().profiles[state().mode];
+        const profileName = mode => state().profiles[mode]?.name || (mode === 'light' ? '配色 A' : '配色 B');
+        const get = id => id ? activePage?.querySelector('#' + id) || dialog.querySelector('#' + id) : null;
+        const liveAll = selector => Array.from(dialog.querySelectorAll(selector)).filter(node => !node.closest('.clr-outgoing-layer'));
+        const busy = () => !!state().saving || savePending;
+        const chosenIcon = () => CLGThemeIcons.keys.includes(profile().themeIcon) ? profile().themeIcon : state().mode === 'dark' ? 'sparkle' : 'moon';
+        const title = key => ({
+            home: '外观设置', colors: '文字配色', typography: '文字与排版',
+            names: '名称与楼层', spacing: '间距与对齐', glass: '玻璃材质',
+            optics: '光学效果', layers: '背景与底层', rename: '主题名称', icons: '主题图标',
+            shadow: '文字阴影', wallpaper: '壁纸', 'wallpaper-picker': '选择壁纸',
+        }[key] || (key.startsWith('type:') ? TYPES[key.slice(5)] : key.startsWith('color:') ? COLORS[key.slice(6)]?.title : '外观设置'));
+
+        function group(body, heading = '') {
+            return (heading ? '<h3 class="clr-section-title">' + html(heading) + '</h3>' : '') + '<div class="clr-group">' + body + '</div>';
+        }
+        function help(text) { return '<p class="clr-help">' + html(text) + '</p>'; }
+        const shadowSettings = () => profile().shadow || { enabled: false, color: '#000000', strength: .35, blur: 2 };
+        const colorValue = key => key === 'shadow' ? shadowSettings().color : profile().palette[key];
+        const setColor = (key, value) => api.change(key === 'shadow' ? 'shadow' : 'palette', key === 'shadow' ? 'color' : key, value);
+        const wallpaperSettings = () => profile().wallpaper || { file: null, fitting: 'cover' };
+        const validWallpaperFile = file => typeof file === 'string' && file.length > 0 && !/[\\/\u0000-\u001f\u007f]/.test(file) && file !== '.' && file !== '..';
+        const currentWallpaper = () => {
+            try { return api.currentWallpaper?.() || { file: null, fitting: 'cover', locked: false }; }
+            catch { return { file: null, fitting: 'cover', locked: false }; }
+        };
+        function wallpaperURL(file) {
+            if (!validWallpaperFile(file)) return '';
+            return wallpaperItems.find(item => item.file === file)?.url || api.wallpaperUrl?.(file) || 'backgrounds/' + encodeURIComponent(file);
+        }
+        function actionRow(label, action, disabled = false) {
+            return '<button type="button" class="clr-link-row" data-clr-wallpaper-action="' + action + '"' + (disabled ? ' data-clr-unavailable="true" disabled' : '') + '><span class="clr-row-copy"><span class="clr-row-label">' + html(label) + '</span></span></button>';
+        }
+        function rowLink(label, destination, description = '', glyph = '', value = '') {
+            return '<button type="button" class="clr-link-row' + (glyph ? ' clr-has-icon' : '') + '" data-clr-route="' + html(destination) + '">' +
+                (glyph ? '<span class="clr-row-icon">' + svg(glyph) + '</span>' : '') +
+                '<span class="clr-row-copy"><span class="clr-row-label">' + html(label) + '</span>' +
+                (description ? '<small>' + html(description) + '</small>' : '') + '</span>' +
+                (value ? '<span class="clr-row-value">' + html(value) + '</span>' : '') +
+                '<span class="clr-chevron">' + svg('chevron') + '</span></button>';
+        }
+        function range(section, key, label, min, max, step, unit = '', scale = 1, disabled = false) {
+            const fallback = section === 'palette' && ['mainOpacity', 'emOpacity', 'quoteOpacity', 'underlineOpacity'].includes(key) ? 1 : min / scale;
+            const value = number(profile()[section]?.[key] ?? fallback, fallback);
+            return numberRow({ id: 'clr-' + section + '-' + key, label, min, max, step, unit, disabled,
+                value: scale === 1 ? value : Number((value * scale).toPrecision(15)),
+                binding: `data-clr-section="${section}" data-clr-key="${key}" data-clr-scale="${scale}"` });
+        }
+        function tickValue(value, min, step) {
+            return Number((min + Math.round((value - min) / step) * step).toFixed(8));
+        }
+        function rangeStep(value, min, step) {
+            // A stepped native range immediately rounds any assigned value.
+            // Keep an exact manual value until the next slider interaction.
+            return value === tickValue(value, min, step) ? String(step) : 'any';
+        }
+        function numberRow({ id, label, min, max, step, value, unit = '', binding, hidden = false, disabled = false, integer = false }) {
+            const attributes = `min="${min}" max="${max}" value="${value}" ${binding}${disabled ? ' disabled' : ''}`;
+            // The decimal iPhone keyboard has no minus key.
+            const keyboard = min < 0 ? 'text' : integer ? 'numeric' : 'decimal';
+            const accessible = html(label + (unit ? ' (' + unit + ')' : ''));
+            return `<div id="${id}-row" class="clr-range-row${disabled ? ' clr-is-disabled' : ''}"${hidden ? ' hidden' : ''}>
+                <label for="${id}">${html(label)}</label>
+                <span class="clr-number-value"><input id="${id}-number" class="clr-number-input" type="number" step="${integer ? '1' : 'any'}"
+                    inputmode="${keyboard}" aria-label="${accessible}，手动输入" ${attributes}>${unit ? '<span aria-hidden="true">' + html(unit) + '</span>' : ''}</span>
+                <input id="${id}" type="range" step="${rangeStep(value, min, step)}" data-clr-step="${step}" aria-label="${accessible}" ${attributes}>
+            </div>`;
+        }
+        function typeRange(key) {
+            const [, min, max, step, unit] = CLGProfileModel.SPECS[key];
+            return range('typography', key, TYPO_LABELS[key], min, max, step, unit);
+        }
+        function select(section, key, label, items) {
+            const id = 'clr-' + section + '-' + key;
+            return '<div class="clr-control-row"><label for="' + id + '">' + html(label) + '</label>' +
+                '<select id="' + id + '" data-clr-section="' + section + '" data-clr-key="' + key + '">' + options(items, profile()[section]?.[key]) + '</select></div>';
+        }
+        function switchRow(section, key, label, checked, explanation = '') {
+            const id = 'clr-' + section + '-' + key;
+            return '<div class="clr-control-row"><label for="' + id + '">' + html(label) +
+                (explanation ? '<small>' + html(explanation) + '</small>' : '') + '</label>' +
+                '<input type="checkbox" role="switch" class="clr-switch" id="' + id + '" data-clr-section="' + section + '" data-clr-key="' + key + '"' + (checked ? ' checked' : '') + '></div>';
+        }
+        function colorRow(key) {
+            const c = COLORS[key];
+            return '<button type="button" class="clr-link-row" data-clr-route="color:' + key + '"' + (key === 'shadow' ? ' data-clr-shadow-control="true"' : '') + '>' +
+                '<span class="clr-row-copy"><span class="clr-row-label">' + html(c.title) + '</span></span>' +
+                '<span class="clr-swatch" data-clr-swatch="' + key + '" style="background-color:' + hex(colorValue(key)) + '"></span>' +
+                '<span class="clr-chevron">' + svg('chevron') + '</span></button>';
+        }
+        function resetButton(section, label) {
+            return '<button type="button" class="clr-reset" data-clr-reset="' + section + '">' + html(label) + '</button>';
+        }
+        function preview() {
+            return '<details class="clr-preview-card"' + (previewOpen ? ' open' : '') + '><summary><span>排版预览</span><span class="clr-preview-chevron">' + svg('chevron') + '</span></summary>' +
+                '<div class="clr-sample" aria-label="文字与排版实时预览"><div class="clr-sample-meta"><span class="clr-sample-floor">#12</span><span class="clr-sample-name">Character</span></div>' +
+                '<div class="clr-sample-body clr-preview-body"><p>他抬起头，看向窗外。</p><p><q>“Good evening.”</q></p>' +
+                '<p><em>原文斜体</em>、<strong>原文加粗</strong>与<u>下划线</u>。</p></div></div></details>';
+        }
+        function typeSummary(key) {
+            const t = profile().types[key] || {};
+            if (t.size == null || t.weight == null) return '正在读取样式';
+            if (t.size === 'body' && t.weight === 'body') return '跟随正文';
+            const size = t.size === 'body' ? '正文' : t.size + ' px';
+            const weight = t.weight === 'body' ? '正文' : t.weight;
+            return size + ' · ' + weight;
+        }
+        function home() {
+            const p = profile();
+            const iconRow = '<button type="button" class="clr-link-row clr-has-icon" data-clr-route="icons"><span class="clr-row-icon">' + svg('theme') +
+                '</span><span class="clr-row-copy"><span class="clr-row-label">主题图标</span></span><span class="clr-trailing-icon" data-clr-icon-preview aria-hidden="true">' +
+                CLGThemeIcons.svg(chosenIcon()) + '</span><span class="clr-chevron">' + svg('chevron') + '</span></button>';
+            return group(rowLink('主题名称', 'rename', '', 'pencil', profileName(state().mode)) + iconRow) + preview() +
+                group(rowLink('文字配色', 'colors', '正文、对白与界面颜色', 'color') +
+                    rowLink('文字与排版', 'typography', round(p.typography.bodySize) + ' px · 字重 ' + p.typography.bodyWeight, 'type') +
+                    rowLink('玻璃材质', 'glass', '通透、光影与底层', 'glass') +
+                    rowLink('壁纸', 'wallpaper', wallpaperSettings().file || '使用酒馆背景', 'wallpaper'));
+        }
+        function icons() {
+            return '<div class="clr-icon-preview-row"><span class="clr-theme-icon-preview" data-clr-icon-preview role="img" aria-label="当前主题按钮图标">' +
+                CLGThemeIcons.svg(chosenIcon()) + '</span></div><div class="clr-icon-grid" role="group" aria-label="主题图标">' +
+                CLGThemeIcons.keys.map(key => '<button type="button" class="clr-icon-choice" data-clr-theme-icon="' + html(key) + '" aria-pressed="' + (key === chosenIcon()) + '">' +
+                    '<span class="clr-icon-choice-glyph" aria-hidden="true">' + CLGThemeIcons.svg(key) + '</span><span>' + html(CLGThemeIcons.labels[key]) +
+                    '</span><span class="clr-icon-check" aria-hidden="true">' + svg('check') + '</span></button>').join('') + '</div>';
+        }
+        function colors() {
+            return preview() + group(['main', 'quote', 'em', 'underline'].map(colorRow).join(''), '聊天文字') +
+                group(['name', 'floor', 'icon'].map(colorRow).join(''), '名称与界面');
+        }
+        function typography() {
+            return preview() + group(typeRange('bodySize') + typeRange('bodyWeight') + typeRange('lineHeight'), '基础排版') +
+                group(Object.keys(TYPES).map(key => rowLink(TYPES[key], 'type:' + key, '', key, typeSummary(key))).join(''), '分类文字') +
+                group(rowLink('名称与楼层', 'names', profile().floors ? '显示楼层编号' : '隐藏楼层编号') +
+                    rowLink('间距与对齐', 'spacing', '段落、消息与左右留白') +
+                    rowLink('文字阴影', 'shadow', '', '', shadowSettings().enabled ? '开启' : '关闭'), '更多排版') +
+                resetButton('typography', '恢复基础排版');
+        }
+        function names() {
+            return preview() + group(typeRange('nameSize') + typeRange('nameWeight'), '角色名称') +
+                group(switchRow('profile', 'floors', '显示楼层编号', profile().floors) +
+                    typeRange('floorSize') + typeRange('floorWeight') + typeRange('nameFloorGap'), '楼层编号');
+        }
+        function spacing() {
+            return preview() + group(typeRange('paragraphGap') + typeRange('messageGap') + typeRange('letterSpacing'), '间距') +
+                group(typeRange('sidePadding') + select('typography', 'textStart', '正文起点', [['name', '与角色名对齐'], ['edge', '靠左通栏']]) +
+                    select('typography', 'textAlign', '正文对齐', [['left', '左对齐'], ['justify', '两端对齐']]), '留白与对齐') +
+                group(typeRange('contentWidth'), '大屏幕') + help('桌面内容宽度用于宽屏；手机上会以可用屏幕宽度为上限。');
+        }
+        function typePage(key) {
+            const t = profile().types[key] || { size: null, weight: null };
+            const pending = t.size == null || t.weight == null;
+            const sizeMode = t.size == null ? '' : t.size === 'body' ? 'body' : 'custom';
+            const size = typeof t.size === 'number' ? t.size : profile().typography.bodySize;
+            const weightMode = t.weight == null ? '' : t.weight === 'body' ? 'body' : 'custom';
+            const weight = typeof t.weight === 'number' ? t.weight : profile().typography.bodyWeight;
+            return preview() + group(
+                '<div class="clr-control-row"><label for="clr-type-size-mode">字号</label><select id="clr-type-size-mode" data-clr-type="' + key + '" data-clr-field="sizeMode">' +
+                (t.size == null ? '<option value="" disabled selected>选择方式</option>' : '') +
+                options([['body', '跟随正文'], ['custom', '单独调整']], sizeMode) + '</select></div>' +
+                numberRow({ id: 'clr-type-size', label: '自定义字号', min: 10, max: 36, step: .5, unit: 'px', value: size,
+                    hidden: sizeMode !== 'custom', binding: `data-clr-type="${key}" data-clr-field="size"` }) +
+                '<div class="clr-control-row"><label for="clr-type-weight-mode">粗细</label><select id="clr-type-weight-mode" data-clr-type="' + key + '" data-clr-field="weightMode">' +
+                (t.weight == null ? '<option value="" disabled selected>选择方式</option>' : '') +
+                options([['body', '跟随正文'], ['custom', '单独调整']], weightMode) + '</select></div>' +
+                numberRow({ id: 'clr-type-weight', label: '自定义粗细', min: 300, max: 900, step: 50, value: weight,
+                    hidden: weightMode !== 'custom', binding: `data-clr-type="${key}" data-clr-field="weight"` }), TYPES[key]) +
+                (pending ? help('当前显示效果已保留，可选择跟随正文或单独调整。') : '') +
+                '<button type="button" class="clr-reset" data-clr-reset-type="' + key + '">恢复默认设置</button>';
+        }
+        function shadow() {
+            const s = shadowSettings();
+            return preview() + group(switchRow('shadow', 'enabled', '文字阴影', s.enabled)) +
+                group(colorRow('shadow') + range('shadow', 'strength', '阴影强度', 0, 100, 1, '%', 100, !s.enabled) +
+                    range('shadow', 'blur', '柔化程度', 0, 12, .5, 'px', 1, !s.enabled));
+        }
+        function wallpaper() {
+            const value = wallpaperSettings();
+            const current = currentWallpaper();
+            const url = wallpaperURL(value.file);
+            const fitting = ['cover', 'contain', 'stretch', 'center'].includes(value.fitting) ? value.fitting : 'cover';
+            return '<figure class="clr-wallpaper-preview" data-clr-wallpaper-fit="' + fitting + '">' +
+                (url ? '<img src="' + html(url) + '" alt="当前主题的壁纸预览" decoding="async">' : '<div class="clr-wallpaper-empty">' + svg('wallpaper') + '<span>使用酒馆背景</span></div>') +
+                (value.file ? '<figcaption>' + html(value.file) + '</figcaption>' : '') + '</figure>' +
+                (current.locked && value.file ? help('当前聊天已锁定背景；这张壁纸会在未锁定背景的聊天中显示。') : '') +
+                group(rowLink('选择壁纸', 'wallpaper-picker') + actionRow('使用当前背景', 'current', !validWallpaperFile(current.file)) +
+                    (value.file ? select('wallpaper', 'fitting', '显示方式', [['cover', '铺满'], ['contain', '完整显示'], ['stretch', '拉伸'], ['center', '居中']]) : '')) +
+                (value.file ? '<button type="button" class="clr-reset" data-clr-wallpaper-action="clear">取消绑定</button>' : '') +
+                help('选择后先预览，点击“保存”后绑定到当前主题。');
+        }
+        function wallpaperPicker() {
+            if (wallpaperLoadState === 'idle' || wallpaperLoadState === 'loading')
+                return '<div class="clr-wallpaper-state" role="status">正在载入壁纸…</div>';
+            if (wallpaperLoadState === 'error')
+                return '<div class="clr-wallpaper-state"><p role="alert">' + html(wallpaperLoadError) + '</p><button type="button" class="clr-wallpaper-retry" data-clr-wallpaper-action="reload">重新载入</button></div>';
+            if (!wallpaperItems.length)
+                return '<div class="clr-wallpaper-state">' + svg('wallpaper') + '<p>还没有可选壁纸</p><p class="clr-help">先在背景管理上传图片，再回到这里选择。</p><button type="button" class="clr-wallpaper-retry" data-clr-wallpaper-action="reload">刷新列表</button></div>';
+            return '<div class="clr-wallpaper-grid" role="group" aria-label="选择当前主题壁纸">' + wallpaperItems.map(item =>
+                '<button type="button" class="clr-wallpaper-choice" data-clr-wallpaper-file="' + html(item.file) + '" aria-label="' + html(item.file) + '" aria-pressed="' + String(item.file === wallpaperSettings().file) + '">' +
+                '<img src="' + html(item.thumbnail || item.url) + '" alt="" loading="lazy" decoding="async"><span class="clr-wallpaper-name">' + html(item.file) + '</span>' +
+                '<span class="clr-wallpaper-check" aria-hidden="true">' + svg('check') + '</span></button>').join('') + '</div>' +
+                '<button type="button" class="clr-reset" data-clr-wallpaper-action="reload">刷新列表</button>';
+        }
+        async function loadWallpapers(force = false) {
+            if (wallpaperLoadState === 'loading' || (!force && wallpaperLoadState === 'loaded')) return;
+            const request = ++wallpaperRequest;
+            wallpaperLoadState = 'loading';
+            wallpaperLoadError = '';
+            if (route() === 'wallpaper-picker' && !get('clg-settings-scroll')?.querySelector('.clr-wallpaper-state')) refresh();
+            try {
+                if (typeof api.listWallpapers !== 'function') throw new Error('背景列表暂时不可用，请稍后重试。');
+                const items = await api.listWallpapers();
+                if (destroyed || request !== wallpaperRequest) return;
+                wallpaperItems = Array.isArray(items) ? items.filter(item => validWallpaperFile(item?.file) && typeof item.url === 'string') : [];
+                wallpaperLoadState = 'loaded';
+            } catch (error) {
+                if (destroyed || request !== wallpaperRequest) return;
+                wallpaperLoadState = 'error';
+                wallpaperLoadError = error?.message || '壁纸载入失败，请重试。';
+            }
+            if (route() === 'wallpaper-picker' || route() === 'wallpaper') refresh();
+        }
+        function glass() {
+            return '<div class="clr-material-sample" aria-label="当前玻璃材质预览"><div class="clr-material-orb"></div><div class="clr-material-tile"><span>Clear</span></div></div>' +
+                group(colorRow('glass') + range('palette', 'opacity', '玻璃填充', 0, 100, 1, '%', 100) + range('palette', 'blur', '玻璃模糊', 0, 30, 1, 'px'), '基础玻璃') +
+                group(rowLink('光学效果', 'optics', profile().optics.enabled ? '曲面高光与阴影' : '边缘亮度与增强效果') +
+                    rowLink('背景与底层', 'layers', '背景遮罩、阅读底层、面板底层'), '材质细节') +
+                resetButton('material', '恢复当前主题的材质参数');
+        }
+        function optics() {
+            const enabled = !!profile().optics.enabled;
+            return group(switchRow('optics', 'enabled', '增强玻璃效果', enabled), '光学效果') +
+                group(colorRow('border') + range('palette', 'borderOpacity', '边缘亮度', 0, 100, 1, '%', 100), '边缘') +
+                group(range('optics', 'soft', '曲面柔光', 0, 100, 1, '%', 100, !enabled) +
+                    range('optics', 'depth', '悬浮阴影', 0, 100, 1, '%', 100, !enabled), '高级材质') +
+                help(enabled ? '柔光集中在边缘。降低强度可保留更通透的玻璃中心。' : '打开高级材质后，可以调节柔光和阴影；已有数值会保留。');
+        }
+        function layers() {
+            return group(colorRow('veil') + range('palette', 'veilOpacity', '背景遮罩', 0, 80, 1, '%', 100), '整张壁纸') +
+                help('背景遮罩覆盖壁纸，聊天区以外也会受到影响。') +
+                group(colorRow('reading') + range('palette', 'readingOpacity', '阅读底层', 0, 95, 1, '%', 100), '聊天区域') +
+                help('阅读底层只衬在聊天区域下方。') +
+                group(colorRow('surface') + range('palette', 'surfaceOpacity', '面板底层', 0, 95, 1, '%', 100), '面板与工具栏') +
+                help('底层不透明度越高，背景越不易穿透；可以与玻璃填充分开调节。');
+        }
+        function rename() {
+            return group('<div class="clr-name-editor"><label for="clr-theme-name">主题名称</label>' +
+                '<input id="clr-theme-name" type="text" value="' + html(profile().name ?? profileName(state().mode)) + '" maxlength="80" autocomplete="off" spellcheck="false" autocapitalize="off"' + (!(profile().name || '').trim() ? ' aria-invalid="true"' : '') + '>' +
+                '</div>', '自定义名称') +
+                help('保存后同步到酒馆的 UI 主题列表。完成重命名后，可手动刷新以更新原生主题缓存。') +
+                help('名称不能为空或与其他主题重复。');
+        }
+        function colorEditor(key) {
+            const c = COLORS[key];
+            const rgb = parseHex(colorValue(key));
+            return '<div class="clr-color-hero" style="--clr-editor-color:' + hex(colorValue(key)) + '">' +
+                '<label class="clr-color-picker-label" for="clr-color-picker"><span class="clr-color-preview"></span><span>轻点选择颜色</span></label>' +
+                '<input type="color" id="clr-color-picker" value="' + hex(colorValue(key)) + '" aria-label="' + html(c.title) + '色盘" data-clr-color="' + key + '"></div>' +
+                group('<div class="clr-control-row"><label for="clr-color-hex">HEX</label><input id="clr-color-hex" class="clr-hex-input" type="text" maxlength="7" value="' + hex(colorValue(key)) + '" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" data-clr-hex="' + key + '"></div>' +
+                    '<div class="clr-rgb-row">' + ['R', 'G', 'B'].map((channel, index) => numberRow({ id: 'clr-rgb-' + index,
+                        label: channel, min: 0, max: 255, step: 1, integer: true, value: rgb[index], binding: `data-clr-rgb="${index}"` })).join('') + '</div>', '颜色数值') +
+                (c.alpha ? group(range('palette', c.alpha, '不透明度', 0, key === 'veil' ? 80 : ['reading', 'surface'].includes(key) ? 95 : 100, 1, '%', 100), '透明度') : '');
+        }
+        function pageContent() {
+            const r = route();
+            if (r.startsWith('type:')) return typePage(r.slice(5));
+            if (r.startsWith('color:')) return colorEditor(r.slice(6));
+            return ({ home, colors, typography, names, spacing, glass, optics, layers, rename, icons, shadow, wallpaper, 'wallpaper-picker': wallpaperPicker }[r] || home)();
+        }
+        function captureScroll() {
+            const scroll = get('clg-settings-scroll');
+            if (scroll) stack[stack.length - 1].scroll = scroll.scrollTop;
+        }
+        function navigate(next, backwards = false) {
+            if (busy() || confirmResolve) return;
+            if (backwards ? stack.length < 2 : !next || next === route()) return;
+            captureScroll();
+            if (backwards) {
+                if (stack.length > 1) stack.pop();
+            } else if (next && next !== route()) stack.push({ route: next, scroll: 0 });
+            render(backwards ? 'back' : 'forward');
+            get('clr-page-title')?.focus({ preventScroll: true });
+            if (route() === 'wallpaper-picker') void loadWallpapers(true);
+        }
+        function buildShell() {
+            motion?.cancel(dialog);
+            releaseMotion?.();
+            activePage = undefined;
+            dialog.classList.add('clg-refined');
+            dialog.setAttribute('aria-labelledby', 'clr-page-title');
+            dialog.innerHTML = '<div class="clr-sheet-handle" aria-hidden="true"></div>' +
+                '<header class="clr-nav"><button type="button" id="clr-back" class="clr-nav-action"></button>' +
+                '<div class="clr-nav-caption" aria-hidden="true"></div><button type="button" id="clr-save" class="clr-nav-action clr-save">保存</button></header>' +
+                '<div class="clr-page-viewport"><div id="clg-settings-scroll" class="clr-scroll" tabindex="-1"></div><div class="clr-outgoing-layer" aria-hidden="true" inert></div></div>' +
+                '<footer class="clr-footer" hidden><p id="clr-status" role="status" hidden></p><p id="clr-error" role="alert" hidden></p></footer>' +
+                '<div id="clr-confirm-layer" class="clr-confirm-layer" hidden><section class="clr-confirm-sheet" role="alertdialog" aria-modal="true" aria-labelledby="clr-confirm-title" aria-describedby="clr-confirm-message"><h3 id="clr-confirm-title"></h3><p id="clr-confirm-message"></p><button type="button" id="clr-confirm-yes"></button><button type="button" id="clr-confirm-no">继续编辑</button></section></div>';
+            abort?.abort();
+            abort = new AbortController();
+            const listener = { signal: abort.signal };
+            dialog.addEventListener('click', handleClick, listener);
+            dialog.addEventListener('input', handleInput, listener);
+            dialog.addEventListener('change', handleInput, listener);
+            dialog.addEventListener('focusout', event => {
+                if (!restoreInvalidNumber(event.target)) return;
+                localError = '';
+                updateLive();
+            }, listener);
+            dialog.addEventListener('toggle', event => {
+                if (event.target instanceof HTMLDetailsElement && event.target.classList.contains('clr-preview-card') && !event.target.closest('.clr-outgoing-layer')) {
+                    previewOpen = event.target.hasAttribute('data-clg-details-target') ? event.target.getAttribute('data-clg-details-target') === 'true' : event.target.open;
+                }
+            }, { ...listener, capture: true });
+            dialog.addEventListener('keydown', handleKey, listener);
+            get('clg-settings-scroll').addEventListener('scroll', onScroll, { ...listener, passive: true });
+            decorateIDs(dialog);
+            releaseMotion = motion?.bind(dialog);
+        }
+        function decorateIDs(root) {
+            // Classes preserve appearance when an inert outgoing snapshot has its
+            // IDs removed. There are never two live elements with the same ID.
+            for (const node of root.querySelectorAll('[id^="clr-"]')) node.classList.add(node.id);
+        }
+        function snapshotPage(page) {
+            if (!page?.cloneNode) return null;
+            const clone = page.cloneNode(true);
+            const sourceControls = page.querySelectorAll('input, select, textarea');
+            const clonedControls = clone.querySelectorAll('input, select, textarea');
+            clonedControls.forEach((node, index) => {
+                if (!sourceControls[index]) return;
+                node.value = sourceControls[index].value;
+                if ('checked' in node) node.checked = sourceControls[index].checked;
+            });
+            clone.removeAttribute('id');
+            clone.setAttribute('aria-hidden', 'true');
+            clone.setAttribute('inert', '');
+            for (const node of clone.querySelectorAll('[id]')) node.removeAttribute('id');
+            for (const node of clone.querySelectorAll('[aria-invalid], .clg-pressed')) {
+                node.removeAttribute('aria-invalid'); node.classList.remove('clg-pressed');
+            }
+            return clone;
+        }
+        function render(direction = '') {
+            if (destroyed || renderInProgress) return;
+            renderInProgress = true;
+            try {
+                if (!get('clg-settings-scroll')) buildShell();
+                const scroll = get('clg-settings-scroll');
+                const viewport = dialog.querySelector('.clr-page-viewport');
+                const outgoing = dialog.querySelector('.clr-outgoing-layer');
+                const previousScroll = scroll.scrollTop;
+                const previousFocus = dialog.ownerDocument?.activeElement;
+                const focusWasInPage = activePage?.contains(previousFocus);
+                const previousID = previousFocus?.id;
+                motion?.cancel(viewport);
+                const snapshot = direction ? snapshotPage(activePage) : null;
+                const revision = ++renderRevision;
+                const previousProgress = dialog.style.getPropertyValue('--clr-title-progress');
+                const profiles = route() === 'home' ? '<div class="clr-profiles" role="group" aria-label="选择外观主题"><button type="button" data-clr-mode="light"></button><button type="button" data-clr-mode="dark"></button></div>' : '';
+                const context = '<div class="clr-context">' + (route() === 'home' ? '<span>正在编辑 ·</span>' : '') + '<strong id="clr-current-name"></strong><span id="clr-dirty"></span></div>';
+                activePage = undefined;
+                scroll.innerHTML = '<main class="clr-page"><h2 id="clr-page-title" tabindex="-1">' + html(title(route())) + '</h2>' + profiles + context + pageContent() + '</main>';
+                activePage = scroll.querySelector('.clr-page');
+                decorateIDs(activePage);
+                const parentLabel = stack.length === 1 ? '设置' : stack.length === 2 ? '外观' : '返回';
+                get('clr-back').innerHTML = svg('back') + '<span>' + parentLabel + '</span>';
+                get('clr-back').setAttribute('aria-label', stack.length === 1 ? '返回设置' : '返回' + title(stack[stack.length - 2].route));
+                dialog.querySelector('.clr-nav-caption').textContent = title(route());
+                scroll.scrollTop = stack[stack.length - 1].scroll;
+                updateLive();
+                updateScrollTitle();
+                motion?.refresh(dialog);
+                if (snapshot && outgoing && motion?.pages) {
+                    outgoing.replaceChildren(snapshot);
+                    outgoing.style.setProperty('--clr-title-progress', previousProgress || '0');
+                    snapshot.style.marginTop = -previousScroll + 'px';
+                    outgoing.hidden = false;
+                    const transition = motion.pages(viewport, { outgoing, incoming: scroll, direction, cleanup: () => {
+                        outgoing.replaceChildren(); outgoing.hidden = true;
+                    } });
+                    pageTransition = transition;
+                    void transition.catch(error => { if (!destroyed && revision === renderRevision) notifyError(error); }).finally(() => {
+                        if (pageTransition !== transition) return;
+                        pageTransition = undefined;
+                        if (refreshPending && !destroyed) { refreshPending = false; refresh(); }
+                    });
+                }
+                if (focusWasInPage && !direction && dialog.open) (get(previousID) || get('clr-page-title'))?.focus({ preventScroll: true });
+            } finally { renderInProgress = false; }
+        }
+        function updateLive() {
+            if (destroyed || !get('clr-current-name')) return;
+            const s = state();
+            const dirty = !!(s.dirty || s.modeDirty);
+            const saving = !!s.saving || savePending;
+            get('clr-current-name').textContent = profileName(s.mode);
+            get('clr-current-name').title = profileName(s.mode);
+            get('clr-dirty').textContent = saving ? '保存中…' : dirty ? '未保存' : '';
+            get('clr-dirty').classList.toggle('clr-dirty-active', dirty);
+            for (const button of liveAll('[data-clr-mode]')) {
+                button.textContent = profileName(button.dataset.clrMode);
+                button.title = profileName(button.dataset.clrMode);
+                button.setAttribute('aria-pressed', String(button.dataset.clrMode === s.mode));
+            }
+            get('clr-save').textContent = saving ? '保存中…' : '保存';
+            get('clr-status').textContent = s.status || '';
+            get('clr-status').hidden = !s.status;
+            const error = localError || s.error || '';
+            get('clr-error').hidden = !error;
+            get('clr-error').textContent = error;
+            dialog.querySelector('.clr-footer').hidden = !s.status && !error;
+            const current = s.profiles[s.mode];
+            for (const el of liveAll('button, input, select')) {
+                if (el.closest('#clr-confirm-layer')) continue;
+                const gated = (el.dataset.clrSection === 'optics' && el.dataset.clrKey !== 'enabled' && !current.optics.enabled) ||
+                    ((el.dataset.clrSection === 'shadow' && el.dataset.clrKey !== 'enabled' || el.dataset.clrShadowControl) && !current.shadow?.enabled) ||
+                    el.dataset.clrUnavailable === 'true';
+                if (gated) restoreInvalidNumber(el);
+                el.disabled = saving || gated;
+                if (gated) el.closest('.clr-range-row')?.classList.add('clr-is-disabled');
+                else el.closest('.clr-range-row')?.classList.remove('clr-is-disabled');
+            }
+            get('clr-save').disabled = saving || !dirty || !!dialog.querySelector('[aria-invalid="true"]');
+            for (const el of liveAll('[data-clr-theme-icon]')) el.setAttribute('aria-pressed', String(el.dataset.clrThemeIcon === chosenIcon()));
+            for (const el of liveAll('[data-clr-icon-preview]')) el.innerHTML = CLGThemeIcons.svg(chosenIcon());
+            updatePreview();
+            updateMaterialPreview();
+            adoptTypeDefaults();
+            motion?.refresh(dialog);
+        }
+        function updatePreview() {
+            const p = profile();
+            const t = p.typography;
+            const sample = dialog.querySelector('.clr-sample');
+            if (!sample) return;
+            sample.style.setProperty('--clr-preview-body-size', t.bodySize + 'px');
+            sample.style.setProperty('--clr-preview-weight', t.bodyWeight);
+            sample.style.setProperty('--clr-preview-line', t.lineHeight);
+            sample.style.setProperty('--clr-preview-paragraph', t.paragraphGap + 'px');
+            sample.style.setProperty('--clr-preview-letter', t.letterSpacing + 'px');
+            sample.style.setProperty('--clr-preview-padding', t.sidePadding + 'px');
+            sample.style.setProperty('--clr-preview-name-gap', t.nameFloorGap + 'px');
+            sample.style.setProperty('--clr-preview-floor-size', t.floorSize + 'px');
+            sample.classList.toggle('clr-no-floors', !p.floors);
+            sample.style.color = colorRgba(p.palette.main, p.palette.mainOpacity ?? 1);
+            sample.querySelector('.clr-sample-floor').style.cssText = 'font-size:' + t.floorSize + 'px;font-weight:' + t.floorWeight + ';color:' + hex(p.palette.floor);
+            sample.querySelector('.clr-sample-name').style.cssText = 'font-size:' + t.nameSize + 'px;font-weight:' + t.nameWeight + ';color:' + hex(p.palette.name);
+            const body = sample.querySelector('.clr-sample-body');
+            body.style.gridColumn = t.textStart === 'edge' || !p.floors ? '1 / -1' : '2';
+            body.style.textAlign = t.textAlign === 'justify' ? 'justify' : 'left';
+            body.style.textShadow = CLGAppearanceCodec.shadowValue(p);
+            for (const [key, selector] of Object.entries({ quote: 'q', em: 'em', strong: 'strong', underline: 'u' })) {
+                const node = sample.querySelector(selector);
+                if (!node) continue;
+                const style = p.types[key] || {};
+                node.style.fontSize = style.size == null ? '' : (style.size === 'body' ? t.bodySize : style.size) + 'px';
+                node.style.fontWeight = style.weight == null ? '' : style.weight === 'body' ? String(t.bodyWeight) : String(style.weight);
+                if (key !== 'strong') {
+                    const colorKey = key === 'em' ? 'em' : key;
+                    node.style.color = colorRgba(p.palette[colorKey], p.palette[colorKey + 'Opacity'] ?? 1);
+                }
+            }
+        }
+        function readTypeDefaults() {
+            const sample = dialog.querySelector('.clr-sample-body');
+            const view = dialog.ownerDocument?.defaultView || globalThis;
+            if (!sample || typeof view.getComputedStyle !== 'function') return null;
+            const t = profile().typography;
+            const values = {};
+            for (const [key, selector] of Object.entries({ quote: 'q', em: 'em', strong: 'strong', underline: 'u' })) {
+                const node = sample.querySelector(selector);
+                if (!node) continue;
+                const computed = view.getComputedStyle(node);
+                const size = parseFloat(computed.fontSize);
+                const weight = computed.fontWeight === 'normal' ? 400 : computed.fontWeight === 'bold' ? 700 :
+                    computed.fontWeight === 'bolder' ? (t.bodyWeight < 350 ? 400 : t.bodyWeight < 550 ? 700 : 900) : parseFloat(computed.fontWeight);
+                const value = {};
+                if (Number.isFinite(size) && size >= 10 && size <= 36)
+                    value.size = Math.abs(size - t.bodySize) < .01 ? 'body' : size;
+                if (Number.isFinite(weight) && weight >= 300 && weight <= 900)
+                    value.weight = Math.abs(weight - t.bodyWeight) < .01 ? 'body' : weight;
+                if (Object.keys(value).length) values[key] = value;
+            }
+            return Object.keys(values).length ? values : null;
+        }
+        function adoptTypeDefaults() {
+            if (adoptingTypes || busy() || typeof api.adoptTypeDefaults !== 'function') return;
+            if (!Object.values(profile().types).some(value => value?.size == null || value?.weight == null)) return;
+            const effectiveTypes = readTypeDefaults();
+            if (!effectiveTypes) return;
+            adoptingTypes = true;
+            try {
+                if (!api.adoptTypeDefaults(effectiveTypes) || adoptionRenderPending) return;
+                // Adoption updates the clean model baseline. Refresh once outside
+                // the current render so controls never claim an inherited null is fixed.
+                adoptionRenderPending = true;
+                queueMicrotask(() => {
+                    adoptionRenderPending = false;
+                    if (!destroyed) refresh();
+                });
+            } finally { adoptingTypes = false; }
+        }
+        function updateMaterialPreview() {
+            const tile = dialog.querySelector('.clr-material-tile');
+            if (!tile) return;
+            const p = profile();
+            tile.style.backgroundColor = colorRgba(p.palette.glass, p.palette.opacity);
+            tile.style.borderColor = colorRgba(p.palette.border, p.palette.borderOpacity);
+            tile.style.backdropFilter = 'blur(' + p.palette.blur + 'px)';
+            tile.style.webkitBackdropFilter = 'blur(' + p.palette.blur + 'px)';
+            const rim = number(p.palette.borderOpacity);
+            const soft = number(p.optics.soft) * Math.min(1, rim * 1.8);
+            tile.style.backgroundImage = p.optics.enabled ?
+                'linear-gradient(145deg,rgba(255,255,255,' + soft * .32 + '),transparent 30%,transparent 72%,rgba(255,255,255,' + soft * .14 + '))' : '';
+            tile.style.boxShadow = p.optics.enabled ?
+                'inset 0 1px 1px rgba(255,255,255,' + rim + '),inset 0 -1px 2px rgba(255,255,255,' + rim * .45 + '),0 2px 4px rgba(0,0,0,' + number(p.optics.depth) * .18 + '),0 8px 22px rgba(0,0,0,' + number(p.optics.depth) * .35 + ')' : '';
+        }
+        function onScroll() {
+            if (scrollFrame != null) return;
+            if (typeof view.requestAnimationFrame !== 'function') { updateScrollTitle(); return; }
+            scrollFrame = view.requestAnimationFrame(() => { scrollFrame = undefined; if (!destroyed) updateScrollTitle(); });
+        }
+        function updateScrollTitle() {
+            const scroll = get('clg-settings-scroll');
+            if (!scroll) return;
+            const progress = Math.max(0, Math.min(1, (scroll.scrollTop - 8) / 46));
+            dialog.style.setProperty('--clr-title-progress', String(progress));
+            dialog.classList.toggle('clr-scrolled', progress > .5);
+        }
+        function notifyError(error) {
+            localError = error?.message || String(error || '操作未完成，请重试。');
+            updateLive();
+        }
+        function invoke(callback) {
+            try {
+                const result = callback();
+                if (result && typeof result.then === 'function') result.catch(notifyError);
+                return result;
+            } catch (error) { notifyError(error); return undefined; }
+        }
+        async function handleClick(event) {
+            const summary = event.target.closest('summary');
+            if (summary?.parentElement?.classList.contains('clr-preview-card')) {
+                if (summary.closest('.clr-outgoing-layer')) return;
+                event.preventDefault();
+                if (busy() || confirmResolve) return;
+                previewOpen = !previewOpen;
+                if (motion?.details) void motion.details(summary.parentElement, previewOpen).catch(notifyError);
+                else summary.parentElement.open = previewOpen;
+                return;
+            }
+            const el = event.target.closest('button');
+            if (!el || !dialog.contains(el) || el.disabled || el.closest('.clr-outgoing-layer')) return;
+            if (el.id === 'clr-confirm-no' || el.id === 'clr-confirm-yes') {
+                settleConfirm(el.id === 'clr-confirm-yes'); return;
+            }
+            if (confirmResolve) return;
+            if (busy()) return;
+            if (el.id === 'clr-back') {
+                if (stack.length > 1) navigate(null, true);
+                else invoke(() => api.backToSettings());
+                return;
+            }
+            if (el.id === 'clr-save') {
+                if (dialog.querySelector('[aria-invalid="true"]')) return;
+                localError = '';
+                savePending = true;
+                updateLive();
+                try {
+                    const result = invoke(() => api.save());
+                    if (result?.then) await result.catch(() => {});
+                    if (!state().dirty && !state().modeDirty && !state().error && !localError && motion?.feedback) void motion.feedback(get('clr-save'), { kind: 'saved' }).catch(notifyError);
+                } finally {
+                    savePending = false;
+                    if (!destroyed) updateLive();
+                }
+                return;
+            }
+            if (el.dataset.clrThemeIcon) {
+                if (CLGThemeIcons.keys.includes(el.dataset.clrThemeIcon)) invoke(() => api.setIcon(el.dataset.clrThemeIcon));
+                updateLive();
+                return;
+            }
+            if (el.dataset.clrWallpaperFile) {
+                const file = el.dataset.clrWallpaperFile;
+                if (!wallpaperItems.some(item => item.file === file)) return;
+                try {
+                    await api.setWallpaper({ file, fitting: wallpaperSettings().fitting || 'cover' });
+                    localError = '';
+                    navigate(null, true);
+                } catch (error) { notifyError(error); }
+                return;
+            }
+            if (el.dataset.clrWallpaperAction) {
+                const action = el.dataset.clrWallpaperAction;
+                if (action === 'reload') { void loadWallpapers(true); return; }
+                const current = currentWallpaper();
+                if (action === 'current' && !validWallpaperFile(current.file)) {
+                    notifyError('请先在背景管理中选择一张已上传的壁纸。'); return;
+                }
+                try {
+                    if (typeof api.setWallpaper !== 'function') throw new Error('壁纸设置尚未就绪。');
+                    await api.setWallpaper(action === 'clear' ? { file: null, fitting: wallpaperSettings().fitting } :
+                        { file: current.file, fitting: current.fitting || 'cover' });
+                    localError = '';
+                    refresh();
+                } catch (error) { notifyError(error); }
+                return;
+            }
+            if (el.dataset.clrRoute) { navigate(el.dataset.clrRoute); return; }
+            if (el.dataset.clrMode) {
+                localError = '';
+                captureScroll();
+                const result = invoke(() => api.selectMode(el.dataset.clrMode));
+                if (result?.then) await result.catch(() => {});
+                render();
+                return;
+            }
+            if (el.dataset.clrReset) {
+                const which = el.dataset.clrReset;
+                const accepted = await confirm({
+                    title: '恢复当前主题的默认值？',
+                    message: '只修改当前主题的' + (which === 'material' ? '材质参数' : '基础排版') + '。需要点击“保存”才会写入存档。',
+                    confirmLabel: '恢复默认',
+                });
+                if (accepted) { invoke(() => api.reset(which)); refresh(); }
+                return;
+            }
+            if (el.dataset.clrResetType) {
+                const type = el.dataset.clrResetType;
+                const accepted = await confirm({ title: '恢复默认设置？', message: type === 'strong' ? '字号跟随正文，粗细恢复为当前正文对应的粗体。' : '这类文字的字号与粗细将跟随正文。', confirmLabel: '恢复默认' });
+                if (accepted) {
+                    const bodyWeight = profile().typography.bodyWeight;
+                    const weight = type === 'strong' ? (bodyWeight < 350 ? 400 : bodyWeight < 550 ? 700 : 900) : 'body';
+                    invoke(() => { api.changeType(type, 'size', 'body'); api.changeType(type, 'weight', weight); });
+                    refresh();
+                }
+            }
+        }
+        function syncNumberRow(row, value, source) {
+            const slider = row.querySelector('input[type="range"]');
+            const field = row.querySelector('.clr-number-input');
+            slider.step = rangeStep(value, Number(slider.min), Number(slider.dataset.clrStep));
+            slider.value = String(value);
+            if (field !== source) field.value = String(value);
+            field.removeAttribute('aria-invalid');
+        }
+        function restoreInvalidNumber(field) {
+            if (!field.matches?.('.clr-number-input[aria-invalid="true"]')) return false;
+            const row = field.closest('.clr-range-row');
+            syncNumberRow(row, row.querySelector('input[type="range"]').valueAsNumber);
+            return true;
+        }
+        function handleNumberInput(el) {
+            const row = el.closest('.clr-range-row');
+            const { clrType, clrField, clrSection, clrKey, clrScale, clrRgb } = el.dataset;
+            let value = el.valueAsNumber;
+            if (!Number.isFinite(value) || !el.validity.valid) {
+                el.setAttribute('aria-invalid', 'true');
+                localError = `请输入 ${el.min} 至 ${el.max} 的${clrRgb === undefined ? '数值' : '整数'}。`;
+                updateLive();
+                return;
+            }
+            if (el.type === 'range' && el.step === 'any') value = tickValue(value, Number(el.min), Number(el.dataset.clrStep));
+            if (clrRgb !== undefined) {
+                const key = route().slice(6);
+                const channels = parseHex(colorValue(key));
+                channels[Number(clrRgb)] = value;
+                const color = '#' + channels.map(n => n.toString(16).padStart(2, '0')).join('').toUpperCase();
+                invoke(() => setColor(key, color));
+                syncColorEditor(key, el);
+            } else {
+                if (clrType) invoke(() => api.changeType(clrType, clrField, value));
+                else invoke(() => api.change(clrSection, clrKey, value / number(clrScale, 1)));
+                syncNumberRow(row, value, el);
+            }
+            updateLive();
+        }
+        function handleInput(event) {
+            const el = event.target;
+            if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement) || busy() || confirmResolve) return;
+            const immediate = el instanceof HTMLInputElement && ['range', 'text', 'number', 'color'].includes(el.type);
+            if (event.type !== (immediate ? 'input' : 'change')) return;
+            localError = '';
+            if (el.matches('.clr-number-input, input[data-clr-step]')) { handleNumberInput(el); return; }
+            if (el.id === 'clr-theme-name') {
+                invoke(() => api.rename(el.value));
+                el.setAttribute('aria-invalid', String(!el.value.trim()));
+                updateLive(); return;
+            }
+            if (el.dataset.clrColor || el.dataset.clrHex) {
+                const key = el.dataset.clrColor || el.dataset.clrHex;
+                const value = el.value.startsWith('#') ? el.value : '#' + el.value;
+                const valid = /^#[0-9a-f]{6}$/i.test(value);
+                el.setAttribute('aria-invalid', String(!valid));
+                if (valid) {
+                    invoke(() => setColor(key, value.toUpperCase()));
+                    syncColorEditor(key, el);
+                } else localError = '请输入六位 HEX 色值，例如 #AABBCC。';
+                updateLive(); return;
+            }
+            if (el.dataset.clrType) {
+                const type = el.dataset.clrType;
+                const field = el.dataset.clrField;
+                const target = field === 'sizeMode' ? 'size' : 'weight';
+                const previous = profile().types[type]?.[target];
+                const typography = profile().typography;
+                const measured = readTypeDefaults()?.[type]?.[target];
+                const base = target === 'size' ? typography.bodySize : typography.bodyWeight;
+                const fallback = typeof measured === 'number' ? measured : measured === 'body' ? base :
+                    target === 'weight' && type === 'strong' && previous == null ?
+                        (typography.bodyWeight < 350 ? 400 : typography.bodyWeight < 550 ? 700 : 900) : base;
+                const value = el.value === 'body' ? 'body' : typeof previous === 'number' ? previous : fallback;
+                invoke(() => api.changeType(type, target, value));
+                const row = get('clr-type-' + target + '-row');
+                row.hidden = el.value !== 'custom';
+                const normalized = profile().types[type]?.[target];
+                syncNumberRow(row, typeof normalized === 'number' ? normalized : base);
+                updateLive(); return;
+            }
+            if (el.dataset.clrSection) {
+                const section = el.dataset.clrSection;
+                const key = el.dataset.clrKey;
+                const value = el.type === 'checkbox' ? el.checked : el.value;
+                if (section === 'profile' && key === 'floors') invoke(() => api.setFloors(value));
+                else if (section === 'wallpaper' && key === 'fitting') {
+                    invoke(() => api.setWallpaper({ ...wallpaperSettings(), fitting: value }));
+                    const preview = dialog.querySelector('.clr-wallpaper-preview');
+                    if (preview) preview.dataset.clrWallpaperFit = wallpaperSettings().fitting;
+                }
+                else invoke(() => api.change(section, key, value));
+                updateLive();
+            }
+        }
+        function syncColorEditor(key, source) {
+            const value = hex(colorValue(key));
+            const rgb = parseHex(value);
+            const input = get('clr-color-picker');
+            const hexInput = get('clr-color-hex');
+            if (input && input !== source) input.value = value;
+            if (hexInput && hexInput !== source) { hexInput.value = value; hexInput.removeAttribute('aria-invalid'); }
+            rgb.forEach((channel, index) => syncNumberRow(get('clr-rgb-' + index + '-row'), channel, source));
+            dialog.querySelector('.clr-color-hero')?.style.setProperty('--clr-editor-color', value);
+        }
+        function confirm({ title: caption, message, confirmLabel = '放弃修改' }) {
+            if (confirmResolve) settleConfirm(false, true);
+            confirmReturnFocus = document.activeElement;
+            get('clr-confirm-title').textContent = caption;
+            get('clr-confirm-message').textContent = message;
+            get('clr-confirm-yes').textContent = confirmLabel;
+            get('clr-confirm-layer').hidden = false;
+            confirmClosing = false;
+            const result = new Promise(resolve => { confirmResolve = resolve; });
+            if (motion) void motion.show(dialog.querySelector('.clr-confirm-sheet'), { kind: 'prompt' }).catch(notifyError);
+            get('clr-confirm-no').focus({ preventScroll: true });
+            return result;
+        }
+        function settleConfirm(accepted, immediate = false) {
+            if (confirmClosing && !immediate) return;
+            const resolve = confirmResolve;
+            const returnFocus = confirmReturnFocus;
+            const sheet = dialog.querySelector('.clr-confirm-sheet');
+            const finish = () => {
+                get('clr-confirm-layer').hidden = true;
+                if (confirmResolve === resolve) { confirmResolve = undefined; confirmReturnFocus = undefined; confirmClosing = false; }
+                resolve?.(accepted);
+                if (!destroyed && returnFocus?.isConnected && !returnFocus.closest('[inert], [hidden], dialog:not([open])')) returnFocus.focus({ preventScroll: true });
+            };
+            confirmClosing = true;
+            if (!motion || immediate) { motion?.cancel(sheet); finish(); }
+            else void motion.hide(sheet, { kind: 'prompt', hide: finish }).catch(error => { finish(); notifyError(error); });
+        }
+        function handleKey(event) {
+            const slider = event.target;
+            if (slider.matches?.('input[type="range"][step="any"]') && !busy() && !confirmResolve) {
+                const rtl = view.getComputedStyle(slider).direction === 'rtl';
+                const direction = { ArrowUp: 1, ArrowDown: -1, ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 }[event.key];
+                if (direction) {
+                    event.preventDefault();
+                    const min = Number(slider.min), step = Number(slider.dataset.clrStep);
+                    const index = (slider.valueAsNumber - min) / step;
+                    const next = direction > 0 ? Math.floor(index) + 1 : Math.ceil(index) - 1;
+                    slider.step = String(step);
+                    slider.value = String(min + next * step);
+                    slider.dispatchEvent(new Event('input', { bubbles: true }));
+                    return;
+                }
+            }
+            if (confirmResolve) {
+                if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); settleConfirm(false); }
+                if (event.key === 'Tab') {
+                    const yes = get('clr-confirm-yes');
+                    const no = get('clr-confirm-no');
+                    if (event.shiftKey && document.activeElement === yes) { event.preventDefault(); no.focus(); }
+                    if (!event.shiftKey && document.activeElement === no) { event.preventDefault(); yes.focus(); }
+                }
+            }
+        }
+        function refresh() {
+            if (pageTransition) { refreshPending = true; return; }
+            captureScroll(); render();
+        }
+        function open() {
+            if (destroyed && ownsMotion && typeof createCLGMotionController === 'function') motion = createCLGMotionController({ reducedMotion: () => !!api.reducedMotion?.(), view });
+            destroyed = false;
+            if (confirmResolve) settleConfirm(false, true);
+            localError = '';
+            motion?.sync();
+            motion?.cancel(dialog);
+            pageTransition = undefined;
+            refreshPending = false;
+            stack = [{ route: 'home', scroll: 0 }];
+            if (!get('clr-save') || abort?.signal.aborted) buildShell();
+            render();
+            // The host opens the dialog immediately after this method returns.
+            // Re-read computed defaults once it is visible, if necessary.
+            queueMicrotask(() => { if (!destroyed) updateLive(); });
+        }
+        function destroy() {
+            destroyed = true;
+            if (confirmResolve) settleConfirm(false, true);
+            wallpaperRequest++;
+            if (wallpaperLoadState === 'loading') wallpaperLoadState = 'idle';
+            abort?.abort();
+            releaseMotion?.(); releaseMotion = undefined;
+            motion?.cancel(dialog);
+            if (ownsMotion) motion?.destroy();
+            if (scrollFrame != null) view.cancelAnimationFrame?.(scrollFrame);
+            scrollFrame = undefined;
+            activePage = undefined;
+            pageTransition = undefined;
+            refreshPending = false;
+            dialog.classList.remove('clg-refined', 'clr-scrolled');
+        }
+        buildShell();
+        return { open, refresh, destroy, confirm, showError: notifyError, updateLive, readTypeDefaults };
+    }
+    return createRefinedUI;
+})();
+
+
+/* MODULE: home-controller.js */
+/* Clear Refined · progressive enhancement of the native welcome screen.
+ * Verified against SillyTavern release public/scripts/welcome-screen.js and
+ * public/scripts/templates/welcomePanel.html. Native action nodes stay put;
+ * their own click handlers retain pin, rename, delete and confirmation logic.
+ */
+function createCLGHomeController({ context }) {
+    const doc = document;
+    const win = doc.defaultView || window;
+    const records = new Map();
+    const actionKinds = ['pinChat', 'renameChat', 'deleteChat'];
+    const fallbackLabels = { pinChat: '置顶聊天', renameChat: '重命名聊天', deleteChat: '删除聊天' };
+    let running = false;
+    let generation = 0;
+    let scheduled = false;
+    let chat = null;
+    let panel = null;
+    let handoffPanel = null;
+    let chatObserver = null;
+    let panelObserver = null;
+    let open = null;
+    let menuSequence = 0;
+    let hadHomeClass = false;
+
+    function getContext() {
+        try { return typeof context === 'function' ? context() : context; }
+        catch { return null; }
+    }
+    function hasId(value) { return value !== undefined && value !== null && value !== '' && value !== false; }
+    function noActiveChat() {
+        const current = getContext();
+        if (!current || hasId(current.characterId) || hasId(current.groupId)) return false;
+        try {
+            if (typeof current.getCurrentChatId === 'function' && hasId(current.getCurrentChatId())) return false;
+        } catch { return false; }
+        return true;
+    }
+    function isVisible(node) {
+        if (!node?.isConnected || node.hidden || node.closest('[hidden], [inert]')) return false;
+        const style = win.getComputedStyle(node);
+        return style.display !== 'none' && style.visibility !== 'hidden' && node.getClientRects().length > 0;
+    }
+    function focus(node) {
+        if (!node?.isConnected || node.disabled) return;
+        try { node.focus({ preventScroll: true }); } catch { node.focus(); }
+    }
+    function scheduleRefresh() {
+        if (!running || scheduled) return;
+        scheduled = true;
+        const stamp = generation;
+        Promise.resolve().then(() => {
+            if (!running || stamp !== generation) return;
+            scheduled = false;
+            refresh();
+        });
+    }
+    function kindFor(button) { return actionKinds.find(kind => button.classList.contains(kind)); }
+    function nativeButtons(container) {
+        return Array.from(container.querySelectorAll('button')).filter(button =>
+            kindFor(button) && !button.hidden && button.getAttribute('aria-hidden') !== 'true' && button.style.display !== 'none');
+    }
+    function labelFor(button) {
+        return button.getAttribute('aria-label')?.trim() || button.getAttribute('title')?.trim()
+            || button.textContent.trim() || fallbackLabels[kindFor(button)];
+    }
+    function disabled(button) { return button.disabled || button.getAttribute('aria-disabled') === 'true'; }
+    function addIcon(parent, kind) {
+        const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('aria-hidden', 'true');
+        svg.setAttribute('focusable', 'false');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '1.65');
+        svg.setAttribute('stroke-linecap', 'round');
+        svg.setAttribute('stroke-linejoin', 'round');
+        const shapes = {
+            pinChat: '<path d="m15 3 6 6-3 1-4 4v4l-3-3-6 6 6-6-3-3h4l4-4z"/>',
+            renameChat: '<path d="M14 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9M16 3l5 5-9 9-5 1 1-5zM14 5l5 5"/>',
+            deleteChat: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>',
+            more: '<circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/>',
+        };
+        svg.innerHTML = shapes[kind] || shapes.more; // Constant paths, never native/user HTML.
+        parent.append(svg);
+    }
+
+    function closeMenu({ restoreFocus = false } = {}) {
+        if (!open) return;
+        const previous = open;
+        open = null;
+        previous.record.more.setAttribute('aria-expanded', 'false');
+        previous.record.more.removeAttribute('aria-controls');
+        previous.menu.remove();
+        if (restoreFocus && isVisible(previous.record.more)) focus(previous.record.more);
+    }
+    function positionMenu() {
+        if (!open) return;
+        if (!isVisible(open.record.more)) { closeMenu(); return; }
+        const viewport = win.visualViewport;
+        const viewLeft = viewport?.offsetLeft || 0;
+        const viewTop = viewport?.offsetTop || 0;
+        const viewWidth = viewport?.width || doc.documentElement.clientWidth;
+        const viewHeight = viewport?.height || doc.documentElement.clientHeight;
+        const anchor = open.record.more.getBoundingClientRect();
+        const menu = open.menu;
+        menu.style.maxHeight = Math.max(44, viewHeight - 24) + 'px';
+        const bounds = menu.getBoundingClientRect();
+        const left = Math.min(Math.max(viewLeft + 12, anchor.right - bounds.width), Math.max(viewLeft + 12, viewLeft + viewWidth - bounds.width - 12));
+        let top = anchor.bottom + 8;
+        if (top + bounds.height > viewTop + viewHeight - 12) top = anchor.top - bounds.height - 8;
+        top = Math.max(viewTop + 12, Math.min(top, viewTop + viewHeight - bounds.height - 12));
+        menu.style.left = Math.round(left) + 'px';
+        menu.style.top = Math.round(top) + 'px';
+    }
+    function openMenu(record, last = false) {
+        if (!running || !record.more.isConnected) return;
+        if (open?.record === record) { closeMenu({ restoreFocus: true }); return; }
+        closeMenu();
+        const buttons = nativeButtons(record.container);
+        if (!buttons.length) { disposeRecord(record); return; }
+        const menu = doc.createElement('div');
+        menu.className = 'clg-home-action-menu clg-ui clg-glass';
+        menu.id = 'clg-home-action-menu-' + (++menuSequence);
+        menu.setAttribute('role', 'menu');
+        menu.setAttribute('aria-label', '聊天操作');
+        menu.style.visibility = 'hidden';
+        const entries = [];
+        for (const original of buttons) {
+            const kind = kindFor(original);
+            const item = doc.createElement('button');
+            item.type = 'button';
+            item.className = 'clg-home-action';
+            item.setAttribute('role', kind === 'pinChat' ? 'menuitemcheckbox' : 'menuitem');
+            if (kind === 'pinChat') item.setAttribute('aria-checked', String(original.classList.contains('active')));
+            item.tabIndex = -1;
+            item.disabled = disabled(original);
+            addIcon(item, kind);
+            const label = doc.createElement('span');
+            label.className = 'clg-home-action-label';
+            label.textContent = labelFor(original);
+            item.append(label);
+            if (kind === 'pinChat' && original.classList.contains('active')) {
+                const check = doc.createElement('span');
+                check.className = 'clg-home-action-check';
+                check.setAttribute('aria-hidden', 'true');
+                check.textContent = '✓';
+                item.append(check);
+            }
+            item.addEventListener('click', event => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (!running || !original.isConnected || !record.row.contains(original) || disabled(original)) {
+                    closeMenu({ restoreFocus: true });
+                    scheduleRefresh();
+                    return;
+                }
+                // Restore the trigger before native code opens a popup, so its
+                // own focus return target is a live control, not this removed item.
+                closeMenu({ restoreFocus: true });
+                original.click();
+            });
+            menu.append(item);
+            entries.push(item);
+        }
+        menu.addEventListener('click', event => event.stopPropagation());
+        menu.addEventListener('keydown', event => {
+            if (!open || open.menu !== menu) return;
+            const enabled = entries.filter(item => !item.disabled);
+            let next = enabled.indexOf(doc.activeElement);
+            if (event.key === 'ArrowDown') next = (next + 1) % enabled.length;
+            else if (event.key === 'ArrowUp') next = (next - 1 + enabled.length) % enabled.length;
+            else if (event.key === 'Home') next = 0;
+            else if (event.key === 'End') next = enabled.length - 1;
+            else if (event.key === 'Tab') { closeMenu({ restoreFocus: true }); return; }
+            else return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (enabled[next]) focus(enabled[next]);
+        });
+        doc.body.append(menu);
+        open = { menu, record, entries, originals: buttons };
+        record.more.setAttribute('aria-expanded', 'true');
+        record.more.setAttribute('aria-controls', menu.id);
+        positionMenu();
+        if (!open) return;
+        menu.style.removeProperty('visibility');
+        const enabled = entries.filter(item => !item.disabled);
+        const first = last ? enabled[enabled.length - 1] : enabled[0];
+        if (first) { first.tabIndex = 0; focus(first); }
+    }
+    function disposeRecord(record) {
+        if (open?.record === record) closeMenu();
+        record.more.remove();
+        if (!record.hadReadyClass) record.container.classList.remove('clg-home-actions-ready');
+        for (const [button, hadClass] of record.originals) {
+            if (!hadClass) button.classList.remove('clg-home-action-proxied');
+        }
+        records.delete(record.row);
+    }
+    function enhance(row) {
+        const container = row.querySelector('.chatActions');
+        if (!container) return;
+        const originals = nativeButtons(container);
+        const old = records.get(row);
+        if (old) {
+            const unchanged = old.container === container && old.more.isConnected && old.originals.size === originals.length
+                && originals.every(button => old.originals.has(button));
+            if (unchanged) return;
+            disposeRecord(old);
+        }
+        if (!originals.length) return;
+        const more = doc.createElement('button');
+        more.type = 'button';
+        more.className = 'menu_button menu_button_icon clg-home-more';
+        more.setAttribute('aria-label', '更多聊天操作');
+        more.setAttribute('title', '更多聊天操作');
+        more.setAttribute('aria-haspopup', 'menu');
+        more.setAttribute('aria-expanded', 'false');
+        addIcon(more, 'more');
+        const record = { row, container, more, originals: new Map(originals.map(button => [button, button.classList.contains('clg-home-action-proxied')])), hadReadyClass: container.classList.contains('clg-home-actions-ready') };
+        more.addEventListener('pointerdown', event => event.stopPropagation());
+        more.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); openMenu(record); });
+        more.addEventListener('keydown', event => {
+            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+            event.preventDefault();
+            event.stopPropagation();
+            openMenu(record, event.key === 'ArrowUp');
+        });
+        // Hide nothing until the replacement control and its handlers exist.
+        container.append(more);
+        if (!more.isConnected) return;
+        records.set(row, record);
+        for (const button of originals) button.classList.add('clg-home-action-proxied');
+        container.classList.add('clg-home-actions-ready');
+    }
+
+    function onPanelClick(event) {
+        const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+        if (!target || !panel) return;
+        const temporary = target.closest('button.openTemporaryChat');
+        const openingRow = target.closest('.recentChat') && !target.closest('button, a, input, select, textarea');
+        if ((temporary && panel.contains(temporary)) || openingRow) {
+            // A native temporary chat is asynchronous. Make its composer
+            // available immediately, without guessing metadata field names.
+            handoffPanel = panel;
+            doc.body.classList.remove('clg-home-screen');
+            closeMenu();
+        }
+    }
+    function bindPanel(next) {
+        if (next === panel) return;
+        panelObserver?.disconnect();
+        panel?.removeEventListener('click', onPanelClick, true);
+        for (const record of Array.from(records.values())) disposeRecord(record);
+        panel = next;
+        handoffPanel = null;
+        if (panel) {
+            panel.addEventListener('click', onPanelClick, true);
+            panelObserver.observe(panel, {
+                childList: true, subtree: true, attributes: true,
+                attributeFilter: ['class', 'hidden', 'aria-hidden', 'disabled', 'aria-disabled', 'title', 'aria-label', 'style'],
+            });
+        }
+    }
+    function refresh() {
+        if (!running) return;
+        const nextChat = doc.getElementById('chat');
+        if (nextChat !== chat) {
+            chatObserver.disconnect();
+            bindPanel(null);
+            chat = nextChat;
+            // Deliberately shallow: no token-stream/message subtree observer.
+            if (chat) chatObserver.observe(chat, { childList: true });
+        }
+        const nextPanel = chat ? Array.from(chat.querySelectorAll('.welcomePanel')).find(isVisible) || null : null;
+        bindPanel(nextPanel);
+        const home = !!panel && noActiveChat() && panel !== handoffPanel;
+        doc.body.classList.toggle('clg-home-screen', home);
+        if (!home) {
+            closeMenu();
+            for (const record of Array.from(records.values())) disposeRecord(record);
+            return;
+        }
+        for (const record of Array.from(records.values())) {
+            if (!record.row.isConnected || !panel.contains(record.row)) disposeRecord(record);
+        }
+        panel.querySelectorAll('.welcomeRecent .recentChatList .recentChat').forEach(enhance);
+        if (open) {
+            if (!isVisible(open.record.more)) closeMenu();
+            else {
+                // Native pin state, translations and disabled states may update.
+                for (let i = 0; i < open.entries.length; i++) {
+                    const item = open.entries[i], original = open.originals[i];
+                    if (!original) continue;
+                    item.disabled = disabled(original);
+                    item.querySelector('.clg-home-action-label').textContent = labelFor(original);
+                    if (kindFor(original) === 'pinChat') {
+                        const pinned = original.classList.contains('active');
+                        item.setAttribute('aria-checked', String(pinned));
+                        const check = item.querySelector('.clg-home-action-check');
+                        if (!pinned) check?.remove();
+                        else if (!check) {
+                            const mark = doc.createElement('span');
+                            mark.className = 'clg-home-action-check';
+                            mark.setAttribute('aria-hidden', 'true');
+                            mark.textContent = '✓';
+                            item.append(mark);
+                        }
+                    }
+                }
+                positionMenu();
+            }
+        }
+    }
+    function onPointerDown(event) {
+        if (open && !open.menu.contains(event.target) && !open.record.more.contains(event.target)) closeMenu();
+    }
+    function onFocus(event) {
+        if (open && !open.menu.contains(event.target) && !open.record.more.contains(event.target)) closeMenu();
+    }
+    function onKey(event) {
+        if (open && event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            closeMenu({ restoreFocus: true });
+        }
+    }
+    function onScroll(event) {
+        if (open && !open.menu.contains(event.target)) closeMenu();
+    }
+    function onResize() { scheduleRefresh(); if (open) positionMenu(); }
+    function start() {
+        if (running) { refresh(); return; }
+        running = true;
+        generation++;
+        hadHomeClass = doc.body.classList.contains('clg-home-screen');
+        chatObserver = new MutationObserver(scheduleRefresh);
+        panelObserver = new MutationObserver(scheduleRefresh);
+        doc.addEventListener('pointerdown', onPointerDown, true);
+        doc.addEventListener('focusin', onFocus, true);
+        doc.addEventListener('keydown', onKey, true);
+        doc.addEventListener('scroll', onScroll, true);
+        doc.addEventListener('visibilitychange', scheduleRefresh);
+        win.addEventListener('resize', onResize);
+        win.visualViewport?.addEventListener('resize', onResize);
+        refresh();
+    }
+    function stop() {
+        if (!running) return;
+        running = false;
+        generation++;
+        scheduled = false;
+        chatObserver?.disconnect();
+        panelObserver?.disconnect();
+        const focused = doc.activeElement;
+        const focusedRecord = open?.menu.contains(focused) ? open.record
+            : Array.from(records.values()).find(record => record.more === focused);
+        const returnTarget = focusedRecord ? Array.from(focusedRecord.originals.keys()).find(button => !disabled(button)) : null;
+        closeMenu();
+        panel?.removeEventListener('click', onPanelClick, true);
+        for (const record of Array.from(records.values())) disposeRecord(record);
+        doc.removeEventListener('pointerdown', onPointerDown, true);
+        doc.removeEventListener('focusin', onFocus, true);
+        doc.removeEventListener('keydown', onKey, true);
+        doc.removeEventListener('scroll', onScroll, true);
+        doc.removeEventListener('visibilitychange', scheduleRefresh);
+        win.removeEventListener('resize', onResize);
+        win.visualViewport?.removeEventListener('resize', onResize);
+        doc.body.classList.toggle('clg-home-screen', hadHomeClass);
+        chat = panel = handoffPanel = null;
+        chatObserver = panelObserver = null;
+        focus(returnTarget);
+    }
+    return { start, stop, refresh };
+}
+
+
+/* MODULE: wallpaper-controller.js */
+/* Per-profile wallpaper references. Preview owns its stylesheet and a temporary
+ * crossfade child inside #bg1. Native background settings, locks and image files
+ * are never mutated; the native image remains the reversible fallback. */
+function createCLGWallpaperController({context, document:doc=globalThis.document,
+    MutationObserver:Observer=globalThis.MutationObserver, fetchImpl=globalThis.fetch,
+    Image:ImageClass=globalThis.Image, loadImage, onStatus=()=>{}, reducedMotion=()=>false,
+    transitionDuration=240, requestAnimationFrame:requestFrame,
+    cancelAnimationFrame:cancelFrame}={}) {
+    const FIT={cover:'cover',contain:'contain',stretch:'100% 100%',center:'auto'};
+    const STYLE_ID='clg-wallpaper-style';
+    let active=false, mode=null, desired={file:null,fitting:'cover'}, readyFile=null;
+    let node=null,lastCSS='',painted=null,observer=null,watched=null,request=0,status='idle',error='';
+    let catalogPromise=null, loadPromise=null;
+    let fade=null,fadeSequence=0;
+    const frame=typeof requestFrame==='function'?requestFrame:
+        typeof globalThis.requestAnimationFrame==='function'?globalThis.requestAnimationFrame.bind(globalThis):null;
+    const cancel=typeof cancelFrame==='function'?cancelFrame:
+        typeof globalThis.cancelAnimationFrame==='function'?globalThis.cancelAnimationFrame.bind(globalThis):()=>{};
+    const duration=Number.isFinite(transitionDuration)?Math.min(1000,Math.max(0,transitionDuration)):240;
+    const loaded=new Set();
+    const validFile=file=>typeof file==='string'&&file.length>0&&file.length<=255&&
+        !/[\/\\\u0000-\u001f\u007f]/.test(file)&&file!=='.'&&file!=='..'&&
+        /\.(?:png|jpe?g|webp|gif|apng|avif|bmp|svg)$/i.test(file);
+    const normalize=value=>({file:validFile(value?.file)?value.file:null,
+        fitting:Object.hasOwn(FIT,value?.fitting)?value.fitting:'cover'});
+    const asset=file=>'/backgrounds/'+encodeURIComponent(file);
+    const locked=()=>!!context?.()?.chatMetadata?.custom_background;
+    function report() {try{onStatus(state());}catch{}}
+    function state(){return{active,mode,file:desired.file,fitting:desired.fitting,status,error,locked:locked(),transitioning:!!fade};}
+    function motionReduced(){
+        try{
+            const view=doc.defaultView||globalThis;
+            return !!reducedMotion() || !!view.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        }catch{return true;}
+    }
+    function clearFade(){
+        ++fadeSequence;
+        if(!fade)return;
+        for(const id of fade.frames)cancel(id);
+        clearTimeout(fade.timer);
+        fade.overlay.removeEventListener('transitionend',fade.end);
+        // This is a node created by this controller, never a native veil/image.
+        fade.overlay.remove();fade=null;
+    }
+    function removeStyle(){
+        clearFade();
+        if(node?.isConnected&&node.textContent===lastCSS)node.remove();
+        node=null;lastCSS='';painted=null;
+    }
+    function visibleImage(bg){
+        if(painted&&node?.isConnected&&node.textContent===lastCSS)return{
+            image:'url("'+asset(painted.file)+'")',size:FIT[painted.fitting],position:'center center',repeat:'no-repeat'};
+        let computed;
+        try{computed=(doc.defaultView||globalThis).getComputedStyle?.(bg);}catch{}
+        const read=key=>computed?.getPropertyValue?.(key)||bg?.style?.getPropertyValue?.(key)||'';
+        const image=read('background-image');
+        if(!image||image==='none')return null;
+        const nativeFit=Object.keys(FIT).find(key=>bg?.classList?.contains(key))||'cover';
+        return{image,size:read('background-size')||FIT[nativeFit],position:read('background-position')||'center center',repeat:read('background-repeat')||'no-repeat'};
+    }
+    function startFade(bg,oldImage){
+        if(!oldImage||!bg?.isConnected||!frame||duration===0||motionReduced())return;
+        const overlay=doc.createElement('div');
+        overlay.className='clg-wallpaper-crossfade';overlay.setAttribute('aria-hidden','true');
+        const styles={position:'absolute',inset:'0',width:'100%',height:'100%',margin:'0',padding:'0',border:'0',
+            'pointer-events':'none','z-index':'0','background-color':'transparent',
+            'background-image':oldImage.image,'background-size':oldImage.size,
+            'background-position':oldImage.position,'background-repeat':oldImage.repeat,
+            opacity:'1',transition:'opacity '+duration+'ms ease','will-change':'opacity'};
+        for(const[key,value]of Object.entries(styles))overlay.style.setProperty(key,value,'important');
+        // Prepending keeps the existing reading veil after/above the image.
+        // No image layer is ever appended to body or placed over the chat UI.
+        bg.prepend(overlay);
+        const sequence=++fadeSequence,token=request;
+        const end=event=>{
+            if(event&&(event.target!==overlay||event.propertyName!=='opacity'))return;
+            if(fade?.sequence!==sequence)return;
+            clearFade();report();
+        };
+        fade={overlay,frames:[],timer:null,end,sequence};
+        overlay.addEventListener('transitionend',end);
+        const valid=()=>{
+            if(fade?.sequence!==sequence)return false;
+            if(locked()){removeStyle();report();return false;}
+            if(!active||request!==token||!bg.isConnected){clearFade();return false;}
+            return true;
+        };
+        fade.frames.push(frame(()=>{
+            if(!valid())return;
+            fade.frames.push(frame(()=>{
+                if(!valid())return;
+                if(motionReduced()){clearFade();report();return;}
+                overlay.style.setProperty('opacity','0','important');
+            }));
+        }));
+        // transitionend may be omitted when the browser suspends the tab.
+        fade.timer=setTimeout(()=>end(),duration+120);
+    }
+    function paint(){
+        if(!active||!desired.file||locked()) {removeStyle();return;}
+        if(status==='loading')return;
+        if(readyFile!==desired.file){removeStyle();return;}
+        const css='body.clg-enhanced #bg1{background-image:url("'+asset(desired.file)+'")!important;'+
+            'background-size:'+FIT[desired.fitting]+'!important;background-position:center center!important;background-repeat:no-repeat!important;'+
+            // The verified native #bg1 transition also targets background-image.
+            // While owned, suppress that second fade; release restores it with
+            // the rest of the native stylesheet, including reduced-motion mode.
+            'transition:none!important;}';
+        if(node&&(!node.isConnected||node.textContent!==lastCSS)){
+            clearFade();node=null;lastCSS='';painted=null;status='external';error='壁纸预览样式已在其他位置修改。';report();return;
+        }
+        const changed=!painted||painted.file!==desired.file||painted.fitting!==desired.fitting;
+        const bg=doc.getElementById('bg1');
+        const oldImage=changed?visibleImage(bg):null;
+        if(!node){
+            if(doc.getElementById(STYLE_ID)){status='external';error='壁纸预览样式已存在。';report();return;}
+            node=doc.createElement('style');node.id=STYLE_ID;(doc.head||doc.documentElement).append(node);
+        }
+        if(changed){clearFade();startFade(bg,oldImage);}
+        else if(fade&&motionReduced())clearFade();
+        if(node.textContent!==css)node.textContent=css;
+        lastCSS=css;painted={...desired};
+    }
+    function observe(){
+        const bg=doc.getElementById('bg1');
+        if(bg===watched)return;
+        observer?.disconnect();watched=bg;
+        if(bg&&typeof Observer==='function'){
+            observer=new Observer(()=>{if(active){paint();report();}});
+            observer.observe(bg,{attributes:true,attributeFilter:['style','class']});
+        }
+    }
+    function refresh(){if(!active)return;observe();paint();report();}
+    async function preload(file,{fresh=false}={}){
+        if(!validFile(file))return false;
+        if(!fresh&&loaded.has(file))return true;
+        try{
+            if(typeof loadImage==='function'){
+                const result=await loadImage(asset(file));
+                if(result===false)throw new Error('Image unavailable');
+            }else{
+                if(typeof ImageClass!=='function')throw new Error('Image loader unavailable');
+                await new Promise((resolve,reject)=>{
+                    const image=new ImageClass();
+                    const timer=setTimeout(()=>{image.onload=null;image.onerror=null;reject(new Error('Image load timed out'));},12000);
+                    image.onload=()=>{clearTimeout(timer);image.onload=null;image.onerror=null;resolve();};
+                    image.onerror=()=>{clearTimeout(timer);image.onload=null;image.onerror=null;reject(new Error('Image unavailable'));};
+                    image.src=asset(file);
+                });
+            }
+            loaded.add(file);return true;
+        }catch{loaded.delete(file);return false;}
+    }
+    function render({profile,mode:nextMode,force=false}){
+        const value=normalize(profile?.wallpaper);
+        const same=active&&mode===nextMode&&value.file===desired.file;
+        active=true;mode=nextMode;desired=value;observe();
+        if(!value.file){++request;readyFile=null;status='native';error='';removeStyle();report();return Promise.resolve(true);}
+        if(same&&!force&&(status==='ready'||status==='loading')){paint();return loadPromise||Promise.resolve(status==='ready');}
+        // The last completed image is already beneath any old crossfade.
+        // Stop only that temporary layer while the next asset is loading.
+        clearFade();
+        const token=++request;readyFile=null;status='loading';error='';if(locked())removeStyle();report();
+        loadPromise=preload(value.file,{fresh:force}).then(ok=>{
+            if(!active||request!==token)return false;
+            if(ok){readyFile=value.file;status='ready';error='';paint();}
+            else{readyFile=null;status='missing';error='壁纸无法加载，暂时显示酒馆原背景。';removeStyle();}
+            report();return ok;
+        });
+        return loadPromise;
+    }
+    function release(){++request;active=false;mode=null;readyFile=null;desired={file:null,fitting:'cover'};
+        observer?.disconnect();observer=null;watched=null;removeStyle();status='idle';error='';loadPromise=null;}
+    async function list(){
+        if(catalogPromise)return catalogPromise;
+        catalogPromise=(async()=>{
+            const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12000);
+            try{
+                const response=await fetchImpl('/api/backgrounds/all',{method:'POST',headers:context?.()?.getRequestHeaders?.()||{'Content-Type':'application/json'},body:'{}',signal:controller.signal});
+                if(!response.ok)throw new Error('背景列表读取失败，请重试。');
+                const data=await response.json();const rows=Array.isArray(data)?data:data?.images;
+                if(!Array.isArray(rows))throw new Error('背景列表格式暂不支持。');
+                const unique=[...new Set(rows.map(item=>typeof item==='string'?item:item?.filename).filter(validFile))];
+                return unique.sort((a,b)=>a.localeCompare(b)).map(file=>({file,url:asset(file),
+                    thumbnail:context?.()?.getThumbnailUrl?.('bg',file)||'/thumbnail?type=bg&file='+encodeURIComponent(file)}));
+            }finally{clearTimeout(timer);}
+        })();
+        try{return await catalogPromise;}finally{catalogPromise=null;}
+    }
+    function current(){
+        if(active&&!locked()&&painted&&node?.isConnected&&node.textContent===lastCSS)return{...painted,locked:false};
+        const bg=doc.getElementById('bg1');
+        let css=bg?.style?.getPropertyValue?.('background-image')||bg?.style?.backgroundImage||'';
+        const match=css.match(/^url\(["']?([\s\S]*?)["']?\)$/i);let file=null;
+        if(match){try{
+            const url=new URL(match[1],doc.baseURI||globalThis.location?.href||'https://localhost/');
+            const origin=new URL(doc.baseURI||globalThis.location?.href||'https://localhost/').origin;
+            if(url.origin===origin&&url.pathname.startsWith('/backgrounds/'))file=decodeURIComponent(url.pathname.slice('/backgrounds/'.length));
+            else if(url.origin===origin&&url.pathname==='/thumbnail'&&url.searchParams.get('type')==='bg')file=url.searchParams.get('file');
+        }catch{}}
+        const fitting=doc.getElementById('background_fitting')?.value||Object.keys(FIT).find(key=>bg?.classList?.contains(key))||'cover';
+        return{file:validFile(file)?file:null,fitting:Object.hasOwn(FIT,fitting)?fitting:'cover',locked:locked()};
+    }
+    async function validate(profile){const value=normalize(profile?.wallpaper||profile);return !value.file||preload(value.file,{fresh:true});}
+    return{render,release,refresh,list,current,state,validate};
+}
+
+
+/* MODULE: core.js */
+/* Clear Liquid Glass 2.1.1 · integrated runtime. */
+const CLG_KEY = 'clear_liquid_glass';
+const CLG_NATIVE = [
+    ['ai-config-button','生成设置','sliders'],
+    ['sys-settings-button','API 连接','plug'],
+    ['advanced-formatting-button','高级格式','type'],
+    ['WI-SP-button','世界书','book'],
+    ['rightNavHolder','角色管理','people'],
+    ['persona-management-button','用户身份','person'],
+    ['user-settings-button','用户设置','settings'],
+    ['backgrounds-button','背景管理','image'],
+    ['extensions-settings-button','扩展管理','puzzle'],
+];
+const clgContext = () => window.SillyTavern?.getContext?.();
+const clgId = id => document.getElementById(id);
+const clgCopy = value => CLGProfileModel.clone(value);
+const clgNavIcon = key => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (CLG_NAV_PATHS[key] || CLG_NAV_PATHS.grid) + '</svg>';
+const clgChevron = '<svg viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 4 6 6-6 6"/></svg>';
+const clgPlatform = createPlatformController();
+const clgAdapter = createThemeAdapter({context:clgContext,report:message=>clgReport(message)});
+const clgTransactions = createCLGSettingsTransaction({context:clgContext,adapter:clgAdapter,key:CLG_KEY});
+const clgHome = createCLGHomeController({context:clgContext});
+// Old Clear theme files deliberately disabled the host's animation setting.
+// Clear 2.0 owns only its own motion, preserving those files and always
+// respecting the operating system's reduced-motion preference.
+const clgMotion = createCLGMotionController({reducedMotion:()=>clgContext()?.extensionSettings?.[CLG_KEY]?.motionEnabled===false});
+const clgMotionMedia = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+const clgWallpaper = createCLGWallpaperController({context:clgContext,reducedMotion:()=>clgMotion.reduced(),transitionDuration:240,onStatus:state=>{
+    if(state.status==='missing')clgNotice(state.error);
+}});
+let clgModel, clgRenderer, clgUI, clgViews;
+let clgThemes, clgRenderThemes;
+let clgActive = false, clgEnabled = true, clgBooting, clgSwitching = false;
+let clgLifecycleEpoch=0,clgBootGeneration=-1;
+let clgConflict = '', clgStatus = '', clgNoticeTimer, clgRefreshTimer;
+let clgBooted = false, clgCommittedRevision, clgNativeSync = false;
+let clgNeedsReload = false;
+let clgPromptPromise, clgPromptResolve, clgPromptFocus, clgReturnFocus;
+let clgNavigationEpoch=0,clgPromptEpoch=0,clgPromptSettling=false,clgAppearanceOpening;
+let clgRequestedView='closed';
+let clgMenuScroll=0;
+let clgLastIcon,clgLastIconMode;
+const clgNativeMotionBindings=new Map();
+let clgNativeThemeValue = '';
+let clgPendingNativeCSS;
+// Match the native getThemeObject() UI whitelist, never copy account/API data.
+const CLG_NATIVE_THEME_KEYS = ['blur_strength','main_text_color','italics_text_color','underline_text_color',
+    'quote_text_color','blur_tint_color','chat_tint_color','user_mes_blur_tint_color','bot_mes_blur_tint_color',
+    'shadow_color','shadow_width','border_color','font_scale','fast_ui_mode','waifuMode','avatar_style',
+    'chat_display','toastr_position','noShadows','chat_width','timer_enabled','timestamps_enabled',
+    'timestamp_model_icon','mesIDDisplay_enabled','hideChatAvatars_enabled','message_token_count_enabled',
+    'expand_message_actions','enableZenSliders','enableLabMode','hotswap_enabled','custom_css','bogus_folders',
+    'zoomed_avatar_magnification','reduced_motion','compact_input_area','show_swipe_num_all_messages',
+    'click_to_edit','media_display'];
+const clgNativeBaselines = new Map();
+const clgNativeEdits = new Map();
+let clgEditNativeBaseline,clgNativeTimer,clgNativeNeedsRefresh=false;
+const clgNativeListeners = new WeakSet();
+const clgClassBefore = new Map();
+
+function clgNativeSnapshot() {
+    const power=clgContext()?.powerUserSettings||{};
+    const values=Object.fromEntries(CLG_NATIVE_THEME_KEYS.filter(key=>Object.hasOwn(power,key)).map(key=>[key,clgCopy(power[key])]));
+    if(clgPendingNativeCSS?.name===power.theme)values.custom_css=clgPendingNativeCSS.css;
+    return {name:power.theme,values};
+}
+function clgRecordNativeChanges() {
+    const snapshot=clgNativeSnapshot();
+    const before=clgNativeBaselines.get(snapshot.name);
+    if(before){
+        const edits={...(clgNativeEdits.get(snapshot.name)||{})};
+        for(const[key,value]of Object.entries(snapshot.values))if(!clgAdapter.equivalent(value,before[key])){
+            edits[key]=clgCopy(value);clgNativeNeedsRefresh=true;
+        }
+        clgNativeEdits.set(snapshot.name,edits);
+    }
+    clgNativeBaselines.set(snapshot.name,clgCopy(snapshot.values));
+    return {snapshot,first:!before};
+}
+function clgHasDraftChanges(){const s=clgModel?.state();return !!(s?.dirty||s?.modeDirty||s?.saving);}
+function clgBeginDraft(){clgModel.begin();clgEditNativeBaseline=clgNativeSnapshot();}
+function clgNativeDraftConflict() {
+    if(!clgModel?.isEditing()||!clgHasDraftChanges()||!clgEditNativeBaseline)return '';
+    const current=clgNativeSnapshot();
+    if(current.name!==clgEditNativeBaseline.name)return '编辑期间，原生 UI 主题已切换。请保留草稿，放弃后重新打开外观设置。';
+    const keys=clgTransactions.nativeKeys.filter(key=>key!=='theme');
+    return keys.some(key=>!clgAdapter.equivalent(current.values[key],clgEditNativeBaseline.values[key]))
+        ?'编辑期间，原生用户设置中的外观值发生了变化。草稿仍保留；请放弃本次草稿并重新打开，读取最新设置。':'';
+}
+function clgOnNativeInput() {
+    if(clgNativeSync||!clgActive||clgSwitching)return;
+    clearTimeout(clgNativeTimer);
+    clgNativeTimer=setTimeout(()=>{
+        if(!clgActive||clgNativeSync||clgSwitching)return;
+        const conflict=clgNativeDraftConflict();
+        clgRecordNativeChanges();
+        if(conflict){clgConflict=conflict;clgUI?.showError(conflict);return;}
+        if(!clgHasDraftChanges()&&clgNativeNeedsRefresh)clgQueueRefresh();
+    },0);
+}
+
+function clgSetBodyClass(name,value) {
+    if (!clgClassBefore.has(name)) clgClassBefore.set(name,document.body.classList.contains(name));
+    document.body.classList.toggle(name,value);
+}
+function clgSyncMotionState() {
+    clgMotion.sync();
+    if(!clgActive)return;
+    const reduced=clgMotion.reduced();
+    clgSetBodyClass('clg-motion-enabled',!reduced);
+    clgSetBodyClass('clg-motion-reduced',reduced);
+    clgWallpaper.refresh();
+}
+if(clgMotionMedia?.addEventListener)clgMotionMedia.addEventListener('change',clgSyncMotionState);
+else clgMotionMedia?.addListener?.(clgSyncMotionState);
+function clgNotice(message) {
+    if (!clgViews?.notice) { console.warn('[Clear Liquid Glass]',message); return; }
+    clgViews.notice.textContent = String(message);
+    clgViews.notice.hidden = false;
+    clearTimeout(clgNoticeTimer);
+    clgNoticeTimer = setTimeout(() => { if(clgViews) clgViews.notice.hidden=true; },7000);
+}
+function clgReport(message) {
+    clgStatus = String(message || '');
+    clgUI?.updateLive();
+}
+function clgState() {
+    const state = clgModel?.state();
+    if (!state) return {mode:'light',profiles:CLGProfileModel.normalizePair({}),saving:false,dirty:false,modeDirty:false,error:'主题尚未加载。'};
+    return {...state,status:state.error?'':clgStatus||state.status,error:clgConflict || state.error};
+}
+function clgButton(id,label,glyph) {
+    const button=document.createElement('button');
+    button.type='button';button.id=id;button.className='clg-icon-button';
+    button.setAttribute('aria-label',label);button.title=label;button.innerHTML=clgNavIcon(glyph);
+    return button;
+}
+function clgListRow(id,label,glyph) {
+    const button=clgButton(id,label,glyph);
+    button.className='clg-menu-item';
+    button.innerHTML='<span class="clg-menu-icon">'+clgNavIcon(glyph)+'</span><span class="clg-menu-label"></span><span class="clg-menu-chevron">'+clgChevron+'</span>';
+    button.querySelector('.clg-menu-label').textContent=label;
+    return button;
+}
+function clgCloseSheet(sheet,{immediate=false,kind='sheet'}={}) {
+    if(!sheet)return Promise.resolve(true);
+    if(sheet===clgViews?.menu&&sheet.open&&!sheet.hasAttribute('data-clg-returning'))clgMenuScroll=sheet.querySelector('#clg-menu-list').scrollTop;
+    if(immediate||!sheet.open){
+        clgMotion.cancel(sheet);
+        if(sheet.open)sheet.close();
+        return Promise.resolve(true);
+    }
+    return clgMotion.hide(sheet,{kind,hide:()=>{if(sheet.open)sheet.close();}});
+}
+function clgCloseMenu(options) {
+    clgViews?.menuButton.setAttribute('aria-expanded','false');
+    return clgCloseSheet(clgViews?.menu,options);
+}
+function clgToggleDrawer(panel,toggle) {
+    // 1.18.0 toggles openDrawer/closedDrawer on the native click. Flush that
+    // layout before releasing its height/display transitions to SillyTavern.
+    panel.setAttribute('data-clg-drawer-handoff','');
+    try {
+        toggle.click();
+        panel.getBoundingClientRect();
+    } finally { panel.removeAttribute('data-clg-drawer-handoff'); }
+}
+function clgCloseNative(id,{immediate=false}={}) {
+    const drawer=clgId(id),panel=drawer?.querySelector(':scope > .drawer-content');
+    if(!panel?.classList.contains('openDrawer')){if(panel)clgMotion.cancel(panel);return Promise.resolve(true);}
+    const toggle=drawer.querySelector(':scope > .drawer-toggle');
+    const hide=()=>{if(toggle&&panel.classList.contains('openDrawer'))clgToggleDrawer(panel,toggle);};
+    if(immediate){clgMotion.cancel(panel);hide();return Promise.resolve(true);}
+    return clgMotion.hide(panel,{kind:'page',hide});
+}
+function clgCloseUnpinned(except,options) {
+    const tasks=[];
+    for(const[id]of CLG_NATIVE) {
+        const panel=clgId(id)?.querySelector(':scope > .drawer-content');
+        if(id!==except&&panel?.classList.contains('openDrawer')&&!panel.classList.contains('pinnedOpen'))tasks.push(clgCloseNative(id,options));
+    }
+    return tasks;
+}
+function clgNativePanelTools() {
+    for(const[id,label]of CLG_NATIVE) {
+        const drawer=clgId(id),panel=drawer?.querySelector(':scope > .drawer-content');
+        const toggle=drawer?.querySelector(':scope > .drawer-toggle');
+        if(toggle) toggle.classList.add('clg-native-proxy');
+        const entry=clgId('clg-open-'+id);if(entry)entry.disabled=!toggle;
+        if(!panel)continue;
+        if(!clgNativeMotionBindings.has(panel))clgNativeMotionBindings.set(panel,clgMotion.bind(panel));
+        if(panel.querySelector('.clg-panel-toolbar'))continue;
+        const header=document.createElement('div');header.className='clg-panel-toolbar clg-ui';
+        const back=clgButton('clg-back-'+id,'返回设置','back');
+        const title=document.createElement('span');title.textContent=label;
+        const close=clgButton('clg-close-'+id,'关闭'+label,'close');
+        back.addEventListener('click',()=>clgShowMenu(id).catch(error=>clgNotice(error.message)));
+        close.addEventListener('click',async()=>{
+            const intent=++clgNavigationEpoch;
+            await clgCloseNative(id);
+            if(intent===clgNavigationEpoch&&clgActive&&!clgViews?.menu.open&&!clgViews?.appearance.open)
+                clgViews?.menuButton.focus({preventScroll:true});
+        });
+        header.append(back,title,close);
+        const host=id==='backgrounds-button'?panel.querySelector('#bg-header-fixed')||panel:panel;
+        host.prepend(header);
+    }
+}
+async function clgOpenNative(id) {
+    if(!await clgResolveDraft())return;
+    if(!clgActive||!clgEnabled)return;
+    const drawer=clgId(id),toggle=drawer?.querySelector(':scope > .drawer-toggle'),panel=drawer?.querySelector(':scope > .drawer-content');
+    if(!toggle||!panel){clgNotice('没有找到此原生入口。可在扩展设置中恢复原版导航。');return;}
+    clgRequestedView='native:'+id;
+    const intent=++clgNavigationEpoch;
+    const immediate={immediate:true};
+    await Promise.all([clgCloseSheet(clgViews.appearance,immediate),clgCloseMenu(immediate),...clgCloseUnpinned(id,immediate)]);
+    if(intent!==clgNavigationEpoch||!clgActive)return;
+    const opened=clgMotion.show(panel,{kind:'page',show:()=>{if(!panel.classList.contains('openDrawer'))clgToggleDrawer(panel,toggle);}});
+    clgPlatform.refresh();
+    await opened;
+    if(intent===clgNavigationEpoch&&clgActive&&panel?.classList.contains('openDrawer'))
+        clgId('clg-back-'+id)?.focus({preventScroll:true});
+}
+function clgUpdateTitle() {
+    if(!clgViews)return;
+    const ctx=clgContext();
+    const hasChat=ctx?.characterId!=null||!!ctx?.groupId;
+    clgViews.title.textContent=hasChat?ctx?.name2||'SillyTavern':'SillyTavern';
+    const extras=Array.from(document.querySelectorAll('#top-settings-holder > .drawer')).some(el=>!CLG_NATIVE.some(([id])=>id===el.id));
+    clgViews.title.hidden=extras;
+    clgHome.refresh();
+    clgWallpaper.refresh();
+}
+function clgUpdateThemeIcon(profile,mode) {
+    if(!clgViews)return;
+    if(clgLastIcon!==profile.themeIcon||clgLastIconMode!==mode){
+        const animate=clgLastIcon!==undefined;
+        clgViews.themeButton.innerHTML=CLGThemeIcons.svg(profile.themeIcon);
+        clgLastIcon=profile.themeIcon;clgLastIconMode=mode;
+        if(animate)clgMotion.feedback?.(clgViews.themeButton.querySelector('svg'),{kind:'theme'});
+    }
+    const next=mode==='light'?'dark':'light';
+    const name=clgModel?.state().profiles[next]?.name || (next==='light'?'配色 A':'配色 B');
+    const label='当前主题：'+profile.name+'。切换到'+name;
+    clgViews.themeButton.setAttribute('aria-label',label);clgViews.themeButton.title=label;
+}
+function clgRender(profile,mode) {
+    if(!clgActive||!clgRenderer||!clgRenderThemes?.[mode])return;
+    clgRenderer.render({profile,mode,theme:clgRenderThemes[mode]});
+    clgWallpaper.render({profile,mode});
+    clgPlatform.updateMode(mode);clgUpdateThemeIcon(profile,mode);
+}
+function clgExternalChange() {
+    if(!clgActive||clgNativeSync)return;
+    clgPendingNativeCSS={name:clgContext()?.powerUserSettings?.theme,css:clgId('custom-style')?.textContent||''};
+    if(clgHasDraftChanges()) {
+        clgConflict='主题样式在其他位置发生了变化。草稿仍在；请先放弃本次草稿并重新打开外观设置，避免覆盖外部修改。';
+        clgUI?.showError(clgConflict);
+        return;
+    }
+    clgQueueRefresh();
+}
+function clgQueueRefresh() {
+    clearTimeout(clgRefreshTimer);
+    clgRefreshTimer=setTimeout(()=>clgInitialize().catch(error=>clgFail(error)),80);
+}
+function clgDeactivate({invalidate=true}={}) {
+    if(invalidate)++clgLifecycleEpoch;
+    ++clgNavigationEpoch;
+    clgActive=false;
+    if(clgPromptResolve)clgSettlePrompt('stay',{immediate:true});
+    clgMotion.cancel();
+    clgCloseSheet(clgViews?.appearance,{immediate:true});clgCloseMenu({immediate:true});
+    for(const unbind of clgNativeMotionBindings.values())unbind();
+    clgNativeMotionBindings.clear();
+    clgPlatform.stop();clgHome.stop();
+    clgWallpaper.release();
+    clgRenderer?.release();clgRenderer=null;
+    if(clgViews)clgViews.toolbar.hidden=true;
+    document.querySelectorAll('.clg-panel-toolbar').forEach(el=>el.remove());
+    document.querySelectorAll('.clg-native-proxy').forEach(el=>el.classList.remove('clg-native-proxy'));
+    for(const[name,before]of clgClassBefore)document.body.classList.toggle(name,before);
+    clgClassBefore.clear();
+}
+function clgFail(error) {
+    clgDeactivate();
+    console.error('[Clear Liquid Glass] 已恢复原生导航。',error);
+    clgNotice(error?.message||'外观面板未能加载，原生导航仍可使用。');
+    if(clgViews?.status)clgViews.status.textContent=error?.message||'加载失败';
+}
+
+async function clgInitialize({forceEnable=false}={}) {
+    if(clgBooting){
+        if(clgBootGeneration===clgLifecycleEpoch)return clgBooting;
+        // Serialize refreshes: an obsolete response must not replace the
+        // adapter's newer catalog when navigation was disabled/re-enabled.
+        try{await clgBooting;}catch{}
+        return clgInitialize({forceEnable});
+    }
+    const generation=clgLifecycleEpoch;
+    clgBootGeneration=generation;
+    const task=(async()=>{
+        if(!clgEnabled)return;
+        const ctx=clgContext();
+        if(!ctx?.powerUserSettings||!ctx?.extensionSettings||!clgId('themes'))return;
+        if(!clgViews)clgMakeUI();
+        // A clean editor is only a view. It must not block native UI updates.
+        if(clgHasDraftChanges())return;
+        // Restore a settings dialog only if it is still the requested view.
+        const reopenAppearance=clgRequestedView==='appearance'&&!!clgViews.appearance.open;
+        const reopenMenu=clgRequestedView==='menu'&&!!clgViews.menu.open;
+        const wasEditing=!!clgModel?.isEditing();
+        const {snapshot:native,first:firstNative}=clgRecordNativeChanges();
+        clgDeactivate({invalidate:false});
+        if(wasEditing)clgModel.cancel();
+        await clgAdapter.refresh();
+        if(!clgEnabled||generation!==clgLifecycleEpoch)return;
+        clgAttachNativeListeners();
+        const legacy=ctx.extensionSettings[CLG_KEY]||{};
+        const activeName=ctx.powerUserSettings.theme||clgId('themes').value;
+        clgNativeThemeValue=activeName;
+        const activeRecord=clgAdapter.resolveByName(activeName);
+        if(!activeRecord) {
+            clgViews.status.textContent='选择你的 Clear A 或 B 主题后即可启用。';
+            clgSetEntries(false);return;
+        }
+        const pair=clgAdapter.resolve({bindings:legacy.refined?.bindings,activeName});
+        if(!pair.light||!pair.dark)throw new Error('尚未找到完整的两套 Clear 主题。请保留并选择你原来的 A、B JSON；此升级包不会重置配色。');
+        const mode=activeRecord.mode;
+        const changedFiles={};const merged=clgCopy(pair);
+        for(const slot of ['light','dark']) {
+            const theme=pair[slot],prior=clgThemes?.[slot],effective=clgRenderThemes?.[slot];
+            changedFiles[slot]=!!prior&&!clgAdapter.equivalent(theme,prior);
+            if(prior?.name===theme.name&&effective){
+                for(const key of CLG_NATIVE_THEME_KEYS){
+                    if(Object.hasOwn(effective,key)&&clgAdapter.equivalent(theme[key],prior[key]))
+                        merged[slot][key]=clgCopy(effective[key]);
+                }
+            }
+            const edits=clgNativeEdits.get(theme.name)||{};
+            for(const[key,value]of Object.entries(edits))merged[slot][key]=clgCopy(value);
+            if(slot===mode&&firstNative)Object.assign(merged[slot],native.values);
+            // A later native selection may come from the host's old theme cache.
+            if(!clgNativeBaselines.has(theme.name))clgNativeBaselines.set(theme.name,
+                clgCopy(Object.fromEntries(CLG_NATIVE_THEME_KEYS.filter(key=>Object.hasOwn(theme,key)).map(key=>[key,theme[key]]))));
+        }
+        clgThemes=clgCopy(pair);clgRenderThemes=merged;
+        const liveCss=merged[mode].custom_css;
+        clgPendingNativeCSS=undefined;
+        if(typeof liveCss==='string') {
+            if(clgAdapter.readMarker({custom_css:liveCss})!==mode) {
+                clgViews.status.textContent='当前自定义 CSS 未启用 Clear 样式。';clgSetEntries(false);return;
+            }
+            clgRenderThemes[mode].custom_css=liveCss;
+        }
+        const oldTypeControls=ctx.extensionSettings.clear_type_controls_v1;
+        const profiles=Object.fromEntries(['light','dark'].map(slot=>[slot,CLGAppearanceCodec.fromTheme(
+            clgRenderThemes[slot],slot,changedFiles[slot]?{}:legacy,
+            slot===mode?clgRenderThemes[slot]:null,changedFiles[slot]?null:oldTypeControls)]));
+        clgModel=CLGProfileModel.create({profiles,mode,onPreview:clgRender,onCommit:clgCommitProfiles});
+        clgNativeNeedsRefresh=false;
+        clgConflict='';clgStatus='';clgCommittedRevision=legacy.refined?.revision;
+        clgViews.status.textContent='Clear Liquid Glass 2.1.1';clgSetEntries(true);
+        clgAttachNativeListeners();
+        if(legacy.enabled===false&&!forceEnable)return;
+        clgRenderer=createCLGRenderer({context:clgContext,onExternalChange:clgExternalChange});
+        clgSetBodyClass('clg-enhanced',true);clgSetBodyClass('clg-navigation',true);clgSetBodyClass('clg-runtime-ready',true);
+        clgActive=true;
+        clgSyncMotionState();
+        try {
+            clgRender(profiles[mode],mode);
+            clgNativePanelTools();clgViews.toolbar.hidden=false;
+            clgPlatform.start(mode);clgHome.start();clgUpdateTitle();
+            if(wasEditing)clgBeginDraft();
+            if(reopenAppearance&&clgRequestedView==='appearance'){clgUI.refresh();clgViews.appearance.showModal();}
+            else if(reopenMenu&&clgRequestedView==='menu'){clgViews.menu.showModal();clgViews.menuButton.setAttribute('aria-expanded','true');}
+        }catch(error){clgDeactivate();throw error;}
+    })();
+    clgBooting=task;
+    try{return await task;}
+    catch(error){if(generation===clgLifecycleEpoch)throw error;}
+    finally{if(clgBooting===task)clgBooting=undefined;}
+}
+function clgSetEntries(available) {
+    if(!clgViews)return;
+    clgViews.settingsEntry.disabled=!available||!clgEnabled;
+    if(clgViews.fallbackEntry)clgViews.fallbackEntry.disabled=!available||!clgEnabled;
+}
+function clgSyncNativeControls(theme) {
+    clgNativeSync=true;
+    try {
+        const css=clgId('customCSS');if(css)css.value=theme.custom_css;
+        for(const[,key,,id]of CLGAppearanceCodec.FIELDS) {
+            const picker=clgId(id);if(!picker)continue;
+            // Attribute update only: never emit native input/change from a preview.
+            picker.setAttribute('color',theme[key]);
+        }
+        for(const id of ['blur_strength','blur_strength_counter'])if(clgId(id))clgId(id).value=String(theme.blur_strength);
+        if(clgId('mesIDDisplayEnabled'))clgId('mesIDDisplayEnabled').checked=theme.mesIDDisplay_enabled;
+        if(clgId('themes'))clgId('themes').value=theme.name;
+        clgNativeThemeValue=theme.name;
+    } finally {clgNativeSync=false;}
+}
+function clgAssertNoConflict() {
+    if(clgConflict)throw new Error(clgConflict);
+    const nativeConflict=clgNativeDraftConflict();
+    if(nativeConflict){clgConflict=nativeConflict;throw new Error(nativeConflict);}
+    if(!clgActive||!clgThemes)throw new Error('当前 Clear 主题已退出，请重新打开外观设置。');
+    if(clgContext()?.extensionSettings?.[CLG_KEY]?.refined?.revision!==clgCommittedRevision)
+        throw new Error('外观设置已被其他操作更改。请取消当前草稿并重新打开。');
+    const liveCss=clgId('custom-style')?.textContent;
+    const state=clgRenderer?.state();
+    if(state?.conflict||state?.nativeStyleOwned===false)throw new Error('自定义样式已被其他操作更改，请先重新打开外观设置。');
+    return liveCss;
+}
+async function clgCommitProfiles(candidate,mode) {
+    clgAssertNoConflict();
+    const savedProfiles=clgModel.saved();
+    for(const slot of ['light','dark'])if(candidate[slot].wallpaper?.file&&candidate[slot].wallpaper.file!==savedProfiles[slot].wallpaper?.file){
+        if(!await clgWallpaper.validate(candidate[slot]))throw new Error('所选壁纸无法加载。请重新选择图片后保存；当前草稿仍保留。');
+    }
+    clgAssertNoConflict();clgRecordNativeChanges();
+    const previousNames=Object.values(clgThemes).map(theme=>theme.name);
+    for(const slot of ['light','dark'])candidate[slot].name=clgAdapter.normalizeName(candidate[slot].name);
+    const next=Object.fromEntries(['light','dark'].map(slot=>{
+        const base={...clgRenderThemes[slot],...(clgNativeEdits.get(clgThemes[slot].name)||{})};
+        return [slot,CLGAppearanceCodec.toTheme(base,candidate[slot],slot)];
+    }));
+    const bindings=Object.fromEntries(['light','dark'].map(slot=>[slot,next[slot].name]));
+    const revision='clg122-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+    const transaction=clgTransactions.prepare({theme:next[mode],profile:candidate[mode],profiles:candidate,mode,bindings,revision});
+    let result;
+    try{
+        result=await clgAdapter.save({themes:next,previous:clgThemes,
+            persist:async()=>{clgAssertNoConflict();await transaction.commit();},
+            rollbackSettings:transaction.rollback});
+    }catch(error){
+        clgStatus='';
+        // Keep the draft; only an explicit discard may adopt a newer theme.
+        // Marking the conflict also makes the advertised reopen path refresh.
+        if(error.code==='CLG_THEME_CONFLICT')clgConflict=error.message;
+        if(error.partial)console.error('[Clear Liquid Glass] 保存未完整恢复：',error.rollbackErrors);
+        throw error;
+    }
+    clgThemes=clgCopy(result.themes);clgRenderThemes=clgCopy(result.themes);clgCommittedRevision=revision;
+    for(const name of [...previousNames,...Object.values(result.themes).map(theme=>theme.name)])clgNativeEdits.delete(name);
+    clgNeedsReload = clgNeedsReload || result.renamed;
+    try {
+        clgAdapter.syncOptions({themes:next,removeNames:previousNames.filter(name=>!result.cleanupPending.includes(name)),selectedName:next[mode].name});
+        clgRenderer.commitBaseline({profile:candidate[mode],mode,theme:next[mode]});
+        clgSyncNativeControls(next[mode]);
+        clgNativeBaselines.set(next[mode].name,clgNativeSnapshot().values);clgNativeNeedsRefresh=false;
+    }catch(error){
+        clgNeedsReload=true;
+        result.warnings.push('外观已保存，但页面同步未完成。请刷新页面。');
+        console.warn('[Clear Liquid Glass] 已保存后的界面刷新失败：',error);
+    }
+    clgViews.refreshButton.hidden=!clgNeedsReload;
+    const status=result.warnings.length?result.warnings.join(' '):clgNeedsReload?'已保存。可点击「刷新页面」更新原生主题缓存。':'已保存';
+    return {profiles:candidate,status,...result};
+}
+async function clgSaveFromUI() {
+    if(!clgModel)return false;
+    clgStatus='';
+    const result=await clgModel.save();
+    if(result&&clgActive) {
+        clgBeginDraft();clgStatus=result.status||'已保存';
+        clgUI.refresh();
+    }
+    return result;
+}
+async function clgSwitchSaved(mode) {
+    if(clgSwitching||!clgModel||!clgActive)return;
+    if(!await clgResolveDraft())return;
+    clgRecordNativeChanges();
+    if(clgNativeNeedsRefresh)await clgInitialize({forceEnable:true});
+    const prior=clgModel.state().mode;
+    if(prior===mode)return;
+    clgSwitching=true;clgViews.themeButton.disabled=true;
+    let transaction, persisted=false;
+    try {
+        // The main icon changes the saved selection only; it does not write or
+        // rename either theme file and cannot silently commit an editor draft.
+        clgAssertNoConflict();
+        const profiles=clgModel.saved();
+        const theme=CLGAppearanceCodec.toTheme(clgRenderThemes[mode],profiles[mode],mode);
+        const revision='clg122-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+        const bindings=Object.fromEntries(['light','dark'].map(slot=>[slot,clgThemes[slot].name]));
+        transaction=clgTransactions.prepare({theme,profile:profiles[mode],mode,profiles,bindings,revision});
+        clgModel.replaceSaved(profiles,mode);
+        await transaction.commit();
+        persisted=true;
+        clgCommittedRevision=revision;
+        clgRenderer.commitBaseline({profile:profiles[mode],mode,theme});
+        clgSyncNativeControls(theme);clgNativeBaselines.set(theme.name,clgNativeSnapshot().values);clgNativeNeedsRefresh=false;clgStatus='';
+    }catch(error){
+        if(persisted) {
+            clgNeedsReload=true;clgViews.refreshButton.hidden=false;
+            clgStatus='已切换主题，但页面同步未完成。请刷新页面。';clgNotice(clgStatus);
+            console.warn('[Clear Liquid Glass] 已保存的切换需刷新：',error);
+        } else {
+            let message=error.message;
+            try{await transaction?.rollback();}catch(rollbackError){console.error('[Clear Liquid Glass] 切换恢复未确认：',rollbackError);message+=' '+rollbackError.message;}
+            try{clgModel.replaceSaved(clgModel.saved(),prior);}catch(renderError){console.warn('[Clear Liquid Glass] 已恢复选择，显示待刷新：',renderError);}
+            clgNotice(message);
+            if(clgId('themes'))clgId('themes').value=clgNativeThemeValue;
+        }
+    }
+    finally{clgSwitching=false;clgViews.themeButton.disabled=false;}
+}
+
+async function clgPresentSettings(target,focus,{direction='forward',sourceDrawer}={}) {
+    if(!clgActive||!clgViews)return false;
+    const menu=clgViews.menu;
+    if(menu.hasAttribute('data-clg-returning')) {
+        if(target===menu&&direction==='back')return true;
+        clgMotion.cancel(menu);
+    }
+    const intent=++clgNavigationEpoch;
+    const from=target===clgViews.menu?clgViews.appearance:clgViews.menu;
+    const returning=direction==='back';
+    if(target===menu&&returning) {
+        const drawerId=sourceDrawer||(!from.open&&CLG_NATIVE.find(([id])=>
+            clgId(id)?.querySelector(':scope > .drawer-content.openDrawer:not(.pinnedOpen)'))?.[0]);
+        const child=drawerId?clgId(drawerId)?.querySelector(':scope > .drawer-content.openDrawer'):from.open?from:null;
+        if(child) {
+            clgRequestedView='menu';
+            clgViews.menuButton.setAttribute('aria-expanded','true');
+            clgCloseUnpinned(drawerId,{immediate:true});
+            const retire=()=>drawerId?clgCloseNative(drawerId,{immediate:true}):clgCloseSheet(child,{immediate:true});
+            const launcher=drawerId?clgId('clg-open-'+drawerId):focus;
+            const shown=await clgMotion.returnToMenu(menu,child,retire,launcher,clgMenuScroll);
+            return !!shown&&intent===clgNavigationEpoch;
+        }
+    }
+    const otherDrawers=clgCloseUnpinned(sourceDrawer,{immediate:!returning});
+    const betweenPages=from.open||!!sourceDrawer||otherDrawers.length>0;
+    if(sourceDrawer)otherDrawers.push(clgCloseNative(sourceDrawer,{immediate:!returning}));
+    clgRequestedView=target===clgViews.menu?'menu':'appearance';
+    clgViews.menuButton.setAttribute('aria-expanded',String(target===clgViews.menu));
+    // Only one settings surface can paint its backdrop. A push retires the
+    // parent before sliding in the child. A pop slides out the child first.
+    await Promise.all([clgCloseSheet(from,{kind:'page',immediate:!returning}),...otherDrawers]);
+    if(intent!==clgNavigationEpoch||!clgActive)return false;
+    const kind=betweenPages?'page':'sheet';
+    if(target===clgViews.appearance)clgViews.appearanceEntryKind=kind;
+    const entering=clgMotion.show(target,{kind,immediate:betweenPages&&returning,show:()=>{
+        if(!target.open)target.showModal();
+    }});
+    focus?.focus({preventScroll:true});
+    const shown=await entering;
+    return !!shown&&intent===clgNavigationEpoch;
+}
+function clgShowMenu(sourceDrawer) {
+    if(!clgActive||!clgViews||clgPromptPromise)return Promise.resolve(false);
+    if(clgViews.menu.hasAttribute('data-clg-returning'))return Promise.resolve(true);
+    clgRequestedView='menu';
+    if(!clgViews.appearance.open&&!sourceDrawer)clgReturnFocus=document.activeElement;
+    clgNativePanelTools();
+    return clgPresentSettings(clgViews.menu,clgViews.menu.querySelector('#clg-appearance-button'),{direction:'back',sourceDrawer});
+}
+async function clgShowAppearance() {
+    clgRequestedView='appearance';
+    try {
+        if(clgActive&&!clgHasDraftChanges())clgRecordNativeChanges();
+        if(!clgActive||(!clgHasDraftChanges()&&clgNativeNeedsRefresh)){
+            if(!clgAppearanceOpening){
+                clgAppearanceOpening=clgInitialize({forceEnable:true});
+                const loading=clgAppearanceOpening;
+                const clearOpening=()=>{if(clgAppearanceOpening===loading)clgAppearanceOpening=undefined;};
+                loading.then(clearOpening,clearOpening);
+            }
+            await clgAppearanceOpening;
+        }
+        if(!clgActive||!clgModel||clgRequestedView!=='appearance')return false;
+        if(!document.activeElement?.closest?.('#clg-menu, #clg-appearance-dialog'))clgReturnFocus=document.activeElement;
+        if(!clgModel.isEditing())clgBeginDraft();
+        clgUI.open();
+        return await clgPresentSettings(clgViews.appearance,clgId('clr-page-title'),{direction:'forward'});
+    }catch(error){clgFail(error);return false;}
+}
+function clgAskUnsaved() {
+    if(clgPromptPromise)return clgPromptPromise;
+    clgPromptFocus=document.activeElement;
+    clgPromptPromise=new Promise(resolve=>clgPromptResolve=resolve);
+    clgPromptSettling=false;
+    for(const button of clgViews.prompt.querySelectorAll('[data-clg-choice]'))button.disabled=false;
+    clgMotion.show(clgViews.prompt,{kind:'prompt',show:()=>{if(!clgViews.prompt.open)clgViews.prompt.showModal();}})
+        .catch(error=>{clgNotice(error.message);clgSettlePrompt('stay',{immediate:true});});
+    clgViews.prompt.querySelector('[data-clg-choice="stay"]')?.focus({preventScroll:true});
+    return clgPromptPromise;
+}
+function clgSettlePrompt(choice,{immediate=false}={}) {
+    if(!clgPromptResolve||(clgPromptSettling&&!immediate))return Promise.resolve(false);
+    const intent=++clgPromptEpoch,resolve=clgPromptResolve;
+    clgPromptSettling=true;
+    for(const button of clgViews.prompt.querySelectorAll('[data-clg-choice]'))button.disabled=true;
+    return clgCloseSheet(clgViews.prompt,{kind:'prompt',immediate}).then(completed=>{
+        if(intent!==clgPromptEpoch)return false;
+        clgPromptResolve=null;clgPromptPromise=null;clgPromptSettling=false;
+        if(clgActive&&clgPromptFocus?.isConnected&&!clgPromptFocus.closest('dialog:not([open]), [hidden], [inert]'))
+            clgPromptFocus.focus({preventScroll:true});
+        resolve(completed?choice:'stay');
+        return completed;
+    });
+}
+async function clgDiscard() {
+    const conflicted=!!clgConflict;
+    if(conflicted){clgRenderer?.release();clgRenderer=null;clgActive=false;}
+    try{clgModel?.cancel();}catch(error){console.warn('[Clear Liquid Glass] 放弃预览：',error);}
+    clgStatus='';
+    if(conflicted){clgConflict='';await clgInitialize();}
+}
+async function clgResolveDraft() {
+    if(!clgModel?.isEditing())return true;
+    const state=clgModel.state();
+    if(state.saving)return false;
+    if(!state.dirty&&!state.modeDirty){await clgDiscard();return true;}
+    const choice=await clgAskUnsaved();
+    if(!clgActive||!clgEnabled)return false;
+    if(choice==='stay'){
+        if(clgViews.menu.open){clgUI.refresh();await clgPresentSettings(clgViews.appearance,clgId('clr-page-title'),{direction:'forward'});}
+        return false;
+    }
+    if(choice==='discard'){await clgDiscard();return true;}
+    const result=await clgModel.save();
+    if(!result){clgUI.refresh();await clgPresentSettings(clgViews.appearance,clgId('clr-page-title'),{direction:'forward'});return false;}
+    clgStatus=result.status||'已保存';return true;
+}
+async function clgExitSettings() {
+    if(!await clgResolveDraft())return;
+    if(!clgActive)return;
+    clgRequestedView='closed';
+    const intent=++clgNavigationEpoch;
+    await Promise.all([clgCloseSheet(clgViews.appearance,{kind:clgViews.appearanceEntryKind}),clgCloseMenu()]);
+    if(intent!==clgNavigationEpoch||!clgActive)return;
+    (clgReturnFocus?.isConnected&&!clgReturnFocus.closest('dialog:not([open]), [hidden], [inert]')&&!clgViews.appearance.contains(clgReturnFocus)?clgReturnFocus:clgViews.menuButton)?.focus({preventScroll:true});
+}
+async function clgSetNavigation(enabled) {
+    if(!await clgResolveDraft())return;
+    const ctx=clgContext();if(!ctx?.extensionSettings)return;
+    ++clgLifecycleEpoch;
+    if(!enabled)clgRequestedView='closed';
+    const previous=clgCopy(ctx.extensionSettings[CLG_KEY]||{});
+    const next={...previous,enabled};
+    ctx.extensionSettings[CLG_KEY]=next;
+    try {
+        await clgAdapter.persistSettings(settings=>settings?.extension_settings?.[CLG_KEY]?.enabled===enabled);
+        if(enabled)await clgInitialize({forceEnable:true});else clgDeactivate();
+    }catch(error){
+        if(clgAdapter.equivalent(ctx.extensionSettings[CLG_KEY],next))ctx.extensionSettings[CLG_KEY]=previous;
+        clgNotice(error.message);
+    }
+}
+function clgBackdrop(event,sheet) {
+    if(event.target!==sheet)return false;
+    const r=sheet.getBoundingClientRect();
+    return event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom;
+}
+function clgMakeUI() {
+    const toolbar=document.createElement('div');toolbar.id='clg-toolbar';toolbar.className='clg-ui';toolbar.hidden=true;
+    const menuButton=clgButton('clg-menu-button','打开设置','grid');
+    menuButton.setAttribute('aria-haspopup','dialog');menuButton.setAttribute('aria-controls','clg-menu');menuButton.setAttribute('aria-expanded','false');
+    const title=document.createElement('div');title.id='clg-chat-title';
+    const themeButton=clgButton('clg-theme-button','切换主题','moon');toolbar.append(menuButton,title,themeButton);
+    const menu=document.createElement('dialog');menu.id='clg-menu';menu.className='clg-ui clg-glass clg-settings-menu';menu.setAttribute('aria-labelledby','clg-menu-title');
+    menu.innerHTML='<header class="clg-settings-header"><h2 id="clg-menu-title">设置</h2><button type="button" class="clg-menu-done">完成</button></header><div id="clg-menu-list"><div class="clg-menu-appearance-group"></div><div class="clg-menu-native-group"></div></div>';
+    const appearanceButton=clgListRow('clg-appearance-button','外观设置','sliders');
+    menu.querySelector('.clg-menu-appearance-group').append(appearanceButton);
+    for(const[id,label,glyph]of CLG_NATIVE){const row=clgListRow('clg-open-'+id,label,glyph);row.addEventListener('click',()=>clgOpenNative(id).catch(error=>clgNotice(error.message)));menu.querySelector('.clg-menu-native-group').append(row);}
+    const appearance=document.createElement('dialog');appearance.id='clg-appearance-dialog';appearance.className='clg-ui clg-glass';
+    const prompt=document.createElement('dialog');prompt.id='clg-unsaved-dialog';prompt.className='clg-ui clg-glass';prompt.setAttribute('aria-labelledby','clg-unsaved-title');
+    prompt.innerHTML='<h2 id="clg-unsaved-title">保存外观修改？</h2><p>本次修改尚未保存。</p><button type="button" data-clg-choice="save">保存修改</button><button type="button" data-clg-choice="discard">放弃修改</button><button type="button" data-clg-choice="stay">继续编辑</button>';
+    const notice=document.createElement('div');notice.id='clg-notice';notice.className='clg-ui';notice.setAttribute('role','status');notice.hidden=true;
+    const entry=document.createElement('div');entry.id='clg-extension-settings';entry.className='clg-extension-entry';
+    entry.innerHTML='<b>Clear Liquid Glass 2.1.1</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
+    const host=clgId('extensions_settings2')||clgId('extensions_settings')||clgId('rm_extensions_block');
+    if(!host)throw new Error('没有找到扩展设置容器。');
+    host.append(entry);
+    const fallback=document.createElement('div');fallback.className='clg-user-appearance-entry';
+    fallback.innerHTML='<button type="button" id="clg-user-appearance-button" class="menu_button">Clear 外观设置</button>';
+    clgId('user-settings-block')?.prepend(fallback);
+    document.body.append(toolbar,menu,appearance,prompt,notice);
+    clgViews={toolbar,menuButton,title,themeButton,menu,appearance,prompt,notice,entry,fallback,
+        status:clgId('clg-runtime-status'),settingsEntry:clgId('clg-settings-entry'),fallbackEntry:clgId('clg-user-appearance-button')};
+    const editingAction=fn=>(...args)=>{clgStatus='';if(clgConflict)throw new Error(clgConflict);return fn(...args);};
+    clgUI=createRefinedUI(appearance,{motion:clgMotion,getState:clgState,change:editingAction((...a)=>clgModel.change(...a)),
+        changeType:editingAction((...a)=>clgModel.changeType(...a)),rename:editingAction(name=>clgModel.rename(name)),
+        setFloors:editingAction(value=>clgModel.setFloors(value)),setIcon:editingAction(value=>clgModel.setIcon(value)),
+        selectMode:editingAction(mode=>clgModel.selectMode(mode)),reset:editingAction(section=>clgModel.reset(section)),
+        setWallpaper:editingAction(value=>clgModel.setWallpaper(value)),
+        listWallpapers:()=>clgWallpaper.list(),currentWallpaper:()=>clgWallpaper.current(),
+        wallpaperUrl:file=>'/backgrounds/'+encodeURIComponent(file),
+        adoptTypeDefaults:values=>{
+            const mode=clgModel.state().mode;
+            const changed=clgModel.adoptTypeDefaults(values,mode);
+            if(changed)clgRender(clgModel.state().profiles[mode],mode);
+            return changed;
+        },
+        save:clgSaveFromUI,backToSettings:clgShowMenu});
+    for(const root of [toolbar,menu,prompt])clgMotion.bind(root);
+    const refreshButton=document.createElement('button');refreshButton.type='button';refreshButton.id='clg-refresh-after-rename';refreshButton.textContent='刷新页面';refreshButton.hidden=true;
+    refreshButton.addEventListener('click',async()=>{
+        if(!await clgResolveDraft())return;
+        if(clgId('send_textarea')?.value?.trim()){clgNotice('输入框还有未发送的文字。请先发送或复制，再刷新页面。');return;}
+        window.location.reload();
+    });
+    appearance.querySelector('.clr-footer').append(refreshButton);clgViews.refreshButton=refreshButton;
+    menuButton.addEventListener('click',()=>clgShowMenu().catch(error=>clgNotice(error.message)));
+    themeButton.addEventListener('click',()=>clgSwitchSaved(clgModel.state().mode==='light'?'dark':'light'));
+    appearanceButton.addEventListener('click',clgShowAppearance);
+    clgViews.settingsEntry.addEventListener('click',clgShowAppearance);clgViews.fallbackEntry?.addEventListener('click',clgShowAppearance);
+    clgId('clg-enable-nav').addEventListener('click',()=>clgSetNavigation(true));clgId('clg-native-nav').addEventListener('click',()=>clgSetNavigation(false));
+    menu.querySelector('.clg-menu-done').addEventListener('click',clgExitSettings);
+    for(const sheet of [menu,appearance]) {
+        sheet.addEventListener('cancel',event=>{event.preventDefault();clgExitSettings();});
+        sheet.addEventListener('click',event=>{if(clgBackdrop(event,sheet))clgExitSettings();});
+        for(const name of ['mousedown','touchstart'])sheet.addEventListener(name,event=>event.stopPropagation());
+    }
+    for(const name of ['mousedown','touchstart'])toolbar.addEventListener(name,event=>event.stopPropagation());
+    prompt.addEventListener('cancel',event=>{event.preventDefault();clgSettlePrompt('stay');});
+    prompt.addEventListener('click',event=>{const choice=event.target.closest('[data-clg-choice]');if(choice)clgSettlePrompt(choice.dataset.clgChoice);});
+    window.addEventListener('beforeunload',event=>{const state=clgModel?.state();if(state?.editing&&(state.dirty||state.modeDirty)){event.preventDefault();event.returnValue='';}});
+}
+function clgAttachNativeListeners() {
+    const select=clgId('themes');
+    if(select&&!clgNativeListeners.has(select)) {
+        clgNativeListeners.add(select);
+        // Capture runs before the native direct change listener. Managed themes
+        // use fresh server-backed records instead of the native private cache.
+        select.addEventListener('change',event=>{
+            if(clgNativeSync||!clgEnabled)return;
+            const destination=clgAdapter.resolveByName(select.value);
+            if(destination&&clgActive&&clgThemes?.[destination.mode]?.name===select.value) {
+                event.stopImmediatePropagation();event.preventDefault();
+                const name=clgNativeThemeValue;
+                select.value=name;
+                clgSwitchSaved(destination.mode).finally(()=>{select.value=clgContext()?.powerUserSettings?.theme||name;});
+            }else{
+                clgDeactivate();
+                setTimeout(()=>clgQueueRefresh(),0);
+            }
+        },true);
+    }
+    const nativeIds=[...CLGAppearanceCodec.FIELDS.map(row=>row[3]),'blur_strength','blur_strength_counter','mesIDDisplayEnabled',
+        'font_scale','font_scale_counter','chat_width_slider','chat_width_counter','sheld_width','avatar_style','chat_display',
+        'shadow-color-picker','shadow_width','shadow_width_counter','noShadowsmode','customCSS','media_display',
+        'compact_input_area','reduced_motion','user-mes-blur-tint-color-picker','bot-mes-blur-tint-color-picker'];
+    for(const id of nativeIds) {
+        const element=clgId(id);if(!element||clgNativeListeners.has(element))continue;
+        clgNativeListeners.add(element);
+        // Picker changes do not bubble. Input also covers native range sliders.
+        element.addEventListener('change',clgOnNativeInput);element.addEventListener('input',clgOnNativeInput);
+    }
+    const settings=clgId('user-settings-block');
+    if(settings&&!clgNativeListeners.has(settings)){
+        clgNativeListeners.add(settings);
+        settings.addEventListener('input',clgOnNativeInput);settings.addEventListener('change',clgOnNativeInput);
+    }
+}
+async function clgBoot() {
+    if(!clgEnabled)return;
+    try {
+        if(!clgBooted) {
+            const ctx=clgContext(),events=ctx?.eventTypes||ctx?.event_types;
+            if(events?.CHAT_CHANGED)ctx.eventSource.on(events.CHAT_CHANGED,clgUpdateTitle);
+            if(events?.FORCE_SET_BACKGROUND)ctx.eventSource.on(events.FORCE_SET_BACKGROUND,()=>setTimeout(()=>clgWallpaper.refresh(),0));
+            if(events?.SETTINGS_UPDATED)ctx.eventSource.on(events.SETTINGS_UPDATED,()=>{
+                if(!clgModel?.state().saving&&!clgSwitching&&!clgNativeSync)clgOnNativeInput();
+            });
+            clgBooted=true;
+        }
+        await clgInitialize();
+    }catch(error){clgFail(error);}
+}
+export function onDisable() {
+    clgRequestedView='closed';
+    clgEnabled=false;clearTimeout(clgRefreshTimer);clearTimeout(clgNativeTimer);
+    if(clgPromptResolve)clgSettlePrompt('stay',{immediate:true});
+    clgDeactivate();clgModel?.cancel();clgConflict='';clgSetEntries(false);
+}
+export function onEnable() {clgEnabled=true;return clgBoot();}
+const clgInitialContext=clgContext();
+const clgAppReady=(clgInitialContext?.eventTypes||clgInitialContext?.event_types)?.APP_READY;
+if(clgAppReady)clgInitialContext.eventSource.on(clgAppReady,clgBoot);
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{if(clgId('themes'))clgBoot();},{once:true});
+else if(clgId('themes')&&clgInitialContext?.powerUserSettings)queueMicrotask(clgBoot);

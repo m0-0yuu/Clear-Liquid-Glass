@@ -1,0 +1,2022 @@
+/* Clear Liquid Glass 2.1.1 · compiled presentation */
+/* MODULE: style.css */
+/* Companion controls. The JSON theme owns native SillyTavern surfaces. */
+.clg-user-appearance-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 14px; margin-bottom: 12px; border-bottom: .5px solid var(--clg-hairline); }
+.clg-user-appearance-entry > small { color: var(--SmartThemeBodyColor); font-size: 12px; opacity: .75; }
+#clg-user-appearance-button { font-family: var(--mainFontFamily); font-size: 15px; padding: 8px 12px; min-height: 36px; }
+body.clg-navigation .clg-native-proxy { display: none !important; }
+body.clg-navigation #top-settings-holder > .drawer:has(> .clg-native-proxy) { width: 0; min-width: 0; flex: 0 0 0; }
+.clg-ui { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif; font-size: 15px; font-weight: 400; font-style: normal; color: var(--SmartThemeBodyColor); text-shadow: none; }
+.clg-ui *, .clg-ui *::before, .clg-ui *::after { box-sizing: border-box; transition: none !important; animation: none !important; }
+.clg-ui[hidden] { display: none !important; }
+.clg-ui button, .clg-ui select, .clg-ui input { font-family: inherit; }
+.clg-ui button { cursor: pointer; font: inherit; color: inherit; border: 0; outline-offset: 3px; }
+.clg-ui button:disabled { opacity: .4; cursor: not-allowed; }
+.clg-ui svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.clg-ui :focus-visible { outline: 2px solid var(--clg-icon-color, currentColor); outline-offset: 3px; }
+.clg-glass, .clg-ui .clg-icon-button { background: linear-gradient(140deg, rgb(255 255 255 / .07), transparent 45%, rgb(255 255 255 / .025)), var(--SmartThemeBlurTintColor); border: .5px solid var(--SmartThemeBorderColor); box-shadow: inset 0 .5px .5px rgb(255 255 255 / .28), 0 6px 24px rgb(0 0 0 / .09); backdrop-filter: blur(var(--SmartThemeBlurStrength)) saturate(140%); -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength)) saturate(140%); }
+#clg-toolbar { position: fixed; top: calc(var(--clg-viewport-top, 0px) + env(safe-area-inset-top, 0px) + 10px); left: max(14px, env(safe-area-inset-left)); right: max(14px, env(safe-area-inset-right)); height: 44px; z-index: 4007; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 12px; pointer-events: none; }
+#clg-toolbar > button { pointer-events: auto; }
+.clg-ui .clg-icon-button { width: 44px; height: 44px; padding: 0; margin: 0; color: var(--clg-icon-color, currentColor); border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+#clg-chat-title { min-width: 0; text-align: center; font-size: 15px; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#clg-chat-title[hidden] { display: block; visibility: hidden; }
+#clg-menu { position: fixed; left: max(14px, env(safe-area-inset-left)); top: calc(var(--clg-viewport-top, 0px) + env(safe-area-inset-top, 0px) + 64px); width: min(330px, calc(100vw - 28px)); max-height: calc(var(--clg-viewport-height, 100dvh) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 80px); overflow: auto; overscroll-behavior: contain; z-index: 4008; border-radius: 24px; padding: 12px 10px 8px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 3px; }
+.clg-ui .clg-menu-item { display: flex; flex-direction: column; align-items: center; gap: 7px; border-radius: 16px; padding: 8px 2px; background: transparent; font-size: 14px; font-weight: 400; line-height: 1.4; min-height: 83px; }
+.clg-menu-icon { display: grid; place-items: center; width: 38px; height: 38px; color: var(--clg-icon-color, currentColor); border-radius: 13px; background: rgb(255 255 255 / .035); border: .5px solid var(--clg-hairline, rgb(128 128 128 / .15)); }
+.clg-menu-icon svg, .clg-menu-appearance svg { width: 17px; height: 17px; }
+.clg-ui .clg-menu-appearance { grid-column: 1/-1; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; margin-top: 5px; padding: 10px; background: transparent; border-top: .5px solid var(--clg-hairline, rgb(128 128 128 / .15)); border-radius: 0 0 16px 16px; font-size: 14px; font-weight: 400; }
+.clg-menu-appearance svg { color: var(--clg-icon-color, currentColor); }
+@media (hover: hover) { .clg-ui .clg-menu-item:hover, .clg-ui .clg-menu-appearance:hover { background: var(--clg-control-fill, rgb(255 255 255 / .1)); } }
+.clg-panel-toolbar { display: none; }
+body.clg-enhanced .clg-panel-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; padding: 0 0 10px; border-bottom: .5px solid var(--clg-hairline); min-width: 0; flex: 0 0 auto; }
+.clg-panel-toolbar > span { font-size: 15px; font-weight: 600; }
+.clg-panel-toolbar .clg-icon-button { width: 36px; height: 36px; box-shadow: none; background: var(--clg-control-fill); backdrop-filter: none; -webkit-backdrop-filter: none; }
+#clg-appearance-dialog { position: fixed; inset: calc(var(--clg-viewport-top, 0px) + env(safe-area-inset-top, 0px) + 76px) max(16px, env(safe-area-inset-right)) auto auto; width: min(460px, calc(100vw - 32px)); max-width: none; max-height: calc(var(--clg-viewport-height, 100dvh) - env(safe-area-inset-top, 0px) - 96px); margin: 0; padding: 0; overflow: hidden; border-radius: 28px; text-align: left; }
+#clg-appearance-dialog:not([open]) { display: none !important; }
+#clg-appearance-dialog[open] { display: flex; flex-direction: column; }
+#clg-appearance-dialog::backdrop { background: rgb(0 0 0 / .09); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.clg-sheet-handle { display: none; }
+.clg-dialog-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-shrink: 0; padding: 23px 22px 15px; }
+.clg-dialog-header h2 { color: inherit; margin: 5px 0 0; font-size: 24px; line-height: 1.3; font-weight: 700; letter-spacing: 0; }
+.clg-eyebrow { margin: 0; font-size: 9px; letter-spacing: 1.5px; opacity: .65; }
+.clg-dialog-header .clg-icon-button { width: 36px; height: 36px; background: rgb(255 255 255 / .045); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+#clg-settings-scroll { padding: 0 22px 22px; overflow-y: auto; min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+#clg-settings-scroll h3 { margin: 23px 3px 10px; font-size: 15px; font-weight: 600; color: inherit; }
+.clg-ui .clg-segment { display: flex; padding: 3px; gap: 3px; background: rgb(128 128 128 / .065); border: .5px solid var(--clg-hairline, rgb(128 128 128 / .15)); border-radius: 16px; }
+.clg-ui .clg-segment button { flex: 1; border-radius: 12px; padding: 9px; min-height: 40px; background: transparent; font-size: 15px; }
+.clg-ui .clg-segment button[aria-pressed="true"] { background: rgb(255 255 255 / .15); box-shadow: inset 0 0 0 .5px var(--SmartThemeBorderColor); font-weight: 600; }
+.clg-ui .clg-presets { margin-bottom: 10px; }
+.clg-type-preview { display: grid; grid-template-columns: minmax(calc(var(--clg-floor-size, 13px) * 3.4), max-content) minmax(0, 1fr); column-gap: var(--clg-name-floor-gap, 10px); row-gap: 8px; padding: 16px var(--clg-side-padding, 12px); margin: 14px 0 0; border: .5px solid var(--clg-hairline, rgb(128 128 128 / .15)); border-radius: 16px; overflow-wrap: anywhere; background: rgb(255 255 255 / .025); }
+.clg-preview-meta { display: contents; }
+.clg-preview-name { grid-column: 2; grid-row: 1; align-self: baseline; font-size: var(--clg-name-size, 15px); font-weight: var(--clg-name-weight, 600); color: var(--clg-name-color, currentColor); }
+.clg-preview-floor { grid-column: 1; grid-row: 1; align-self: baseline; font-size: var(--clg-floor-size, 13px); font-weight: var(--clg-floor-weight, 400); color: var(--clg-floor-color, currentColor); }
+body.no-mesIDDisplay .clg-preview-floor { display: none; }
+body.no-mesIDDisplay .clg-type-preview { grid-template-columns: minmax(0, 1fr); }
+body.no-mesIDDisplay .clg-preview-name, body.no-mesIDDisplay .clg-preview-body { grid-column: 1/-1; }
+.clg-preview-body { grid-column: var(--clg-message-content-column, 2); grid-row: 2; min-width: 0; font-size: var(--clg-body-size, 16px); font-weight: var(--clg-body-weight, 400); font-style: normal; line-height: var(--clg-line-height, 1.5); letter-spacing: var(--clg-letter-spacing, 0px); text-align: var(--clg-text-align, left); }
+.clg-preview-body p { margin: 0; }
+.clg-preview-body p + p { margin-top: var(--clg-paragraph-gap, 8px); }
+.clg-preview-body strong { font-weight: 700; }
+.clg-preview-body em { font-style: italic; color: var(--SmartThemeEmColor); }
+.clg-group { padding: 0 13px; border: .5px solid var(--clg-hairline, rgb(128 128 128 / .15)); border-radius: 16px; background: rgb(255 255 255 / .025); }
+.clg-group > div + div { border-top: .5px solid var(--clg-hairline, rgb(128 128 128 / .15)); }
+.clg-setting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 15px 0 17px; gap: 13px 10px; align-items: center; }
+.clg-setting-row label, .clg-color-row label, .clg-switch-row label, .clg-select-row label { font-size: 15px; font-weight: 400; margin: 0; color: inherit; }
+.clg-setting-row output { font-variant-numeric: tabular-nums; font-size: 12px; opacity: .75; white-space: nowrap; }
+.clg-ui .clg-setting-row input[type="range"] { grid-column: 1/-1; width: 100%; height: 5px; margin: 5px 0; border: 0; padding: 0; border-radius: 5px; background: rgb(128 128 128 / .22); box-shadow: inset 0 .5px .5px rgb(0 0 0 / .04); filter: none; appearance: none; -webkit-appearance: none; accent-color: #FFFFFF; }
+.clg-ui .clg-setting-row input[type="range"]::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 21px; height: 21px; border-radius: 50%; background: #FFFFFF; border: .5px solid rgb(128 128 128 / .3); box-shadow: 0 2px 5px rgb(0 0 0 / .12); }
+.clg-ui .clg-setting-row input[type="range"]::-moz-range-thumb { width: 21px; height: 21px; border-radius: 50%; background: #FFFFFF; border: .5px solid rgb(128 128 128 / .3); box-shadow: 0 2px 5px rgb(0 0 0 / .12); }
+.clg-select-row, .clg-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 0; }
+.clg-ui .clg-select-row select { width: auto; max-width: 52%; margin: 0; min-height: 34px; padding: 4px 20px 4px 6px; background-color: transparent; color: inherit; font-size: 15px; font-weight: 400; border: .5px solid var(--clg-hairline, rgb(128 128 128 / .15)); border-radius: 10px; }
+.clg-ui input.clg-switch { appearance: none; -webkit-appearance: none; width: 45px; height: 27px; min-width: 45px; min-height: 27px; border: .5px solid rgb(128 128 128 / .35); border-radius: 30px; background: rgb(128 128 128 / .10); display: block; position: relative; padding: 0; margin: 0; cursor: pointer; box-shadow: inset 0 .5px 1px rgb(0 0 0 / .05); }
+.clg-ui input.clg-switch::before { display: none !important; }
+.clg-ui input.clg-switch::after { content: ''; position: absolute; display: block; top: 3px; left: 3px; width: 19px; height: 19px; border-radius: 50%; background: white; box-shadow: 0 1px 4px rgb(0 0 0 / .15); transform: none; border: 0; }
+.clg-ui input.clg-switch:checked { background: rgb(255 255 255 / .28); border-color: var(--clg-icon-color, rgb(150 157 168 / .7)); box-shadow: inset 0 .5px .5px rgb(255 255 255 / .4); }
+.clg-ui input.clg-switch:checked::after { left: 21px; }
+.clg-details { padding: 0; margin-top: 12px; }
+.clg-details summary { cursor: pointer; padding: 12px 3px; font-size: 15px; font-weight: 500; }
+.clg-details summary::marker { color: var(--clg-icon-color, currentColor); }
+.clg-ui .clg-text-action { display: block; margin: 0 0 4px; padding: 6px 3px; background: transparent; color: var(--clg-icon-color, currentColor); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.clg-color-row { display: flex; align-items: center; gap: 9px; padding: 11px 0; min-height: 51px; }
+.clg-color-row label { flex: 1; min-width: 0; }
+.clg-ui .clg-color-row input[type="color"] { appearance: none; -webkit-appearance: none; width: 29px; height: 29px; flex: 0 0 29px; padding: 0; background: transparent; border: .5px solid rgb(128 128 128 / .25); border-radius: 50%; overflow: hidden; cursor: pointer; }
+.clg-ui input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.clg-ui input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+.clg-ui input[type="color"]::-moz-color-swatch { border: 0; border-radius: 50%; }
+.clg-ui .clg-color-row input[type="text"] { width: 96px; min-width: 0; font-family: inherit; font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 400; color: inherit; padding: 8px 5px; background: transparent; border: .5px solid transparent; border-radius: 9px; margin: 0; text-align: right; }
+.clg-ui .clg-color-row input[aria-invalid="true"] { border-color: currentColor; border-style: dashed; }
+.clg-help { margin: 8px 3px 13px; font-size: 12px; font-weight: 400; color: inherit; opacity: .72; line-height: 1.65; }
+.clg-settings-actions { display: grid; gap: 8px; padding: 18px 0 11px; }
+.clg-ui .clg-settings-actions button { padding: 12px 9px; min-height: 42px; background: rgb(255 255 255 / .04); border: .5px solid var(--clg-hairline, rgb(128 128 128 / .15)); border-radius: 16px; font-size: 14px; }
+@media (hover: hover) { .clg-ui .clg-settings-actions button:hover { background: rgb(255 255 255 / .12); } }
+#clg-extension-settings .clg-extension-help { font-size: 12px; opacity: .7; line-height: 1.6; }
+@media (max-width: 600px) {
+    #clg-appearance-dialog { inset: auto 8px calc(var(--clg-keyboard-inset, 0px) + max(8px, var(--clg-bottom-safe, env(safe-area-inset-bottom, 0px)))) 8px; width: auto; max-height: calc(var(--clg-viewport-height, 100dvh) - env(safe-area-inset-top, 0px) - max(12px, var(--clg-bottom-safe, env(safe-area-inset-bottom, 0px))) - 24px); border-radius: 28px; }
+    .clg-sheet-handle { display: block; width: 34px; height: 4px; min-height: 4px; margin: 10px auto 0; border-radius: 10px; background: currentColor; opacity: .25; }
+    .clg-dialog-header { padding: 14px 19px 15px; }
+    #clg-settings-scroll { padding-left: 19px; padding-right: 19px; padding-bottom: 20px; }
+    .clg-ui .clg-select-row select, .clg-ui .clg-color-row input[type="text"] { font-size: 16px; }
+    .clg-ui .clg-color-row input[type="text"] { width: 104px; }
+}
+@media (max-width: 350px) {
+    #clg-settings-scroll { padding-left: 12px; padding-right: 12px; }
+    .clg-color-row label { font-size: 14px; }
+    .clg-color-row { gap: 5px; }
+    .clg-ui .clg-color-row input[type="text"] { width: 101px; }
+    .clg-ui .clg-menu-item { font-size: 13px; }
+    .clg-setting-row label { font-size: 14px; }
+}
+@supports not (backdrop-filter: blur(1px)) {
+    .clg-glass, .clg-ui .clg-icon-button { background-color: var(--SmartThemeBlurTintColor); }
+}
+
+/* Append to companion CSS. Uses the theme's same local floor and native
+   custom glass color; no fixed global overlay or content-color substitution. */
+.clg-glass,
+.clg-ui .clg-icon-button {
+    background:
+        linear-gradient(140deg, rgb(255 255 255 / .07), transparent 45%, rgb(255 255 255 / .025)),
+        linear-gradient(var(--SmartThemeBlurTintColor), var(--SmartThemeBlurTintColor)),
+        var(--clg-surface-floor, transparent);
+}
+
+/* These buttons already sit inside a backed sheet; avoid double backing. */
+.clg-panel-toolbar .clg-icon-button,
+.clg-dialog-header .clg-icon-button {
+    background: var(--clg-control-fill);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+.clg-user-appearance-entry > small,
+#clg-settings-scroll .clg-setting-row output,
+#clg-settings-scroll .clg-help,
+#clg-extension-settings .clg-extension-help,
+.clg-dialog-header .clg-eyebrow {
+    opacity: 1;
+}
+
+/* The centered title is also drawn over wallpaper. Limit its local backing
+   to the text footprint instead of adding a full-width solid top bar. */
+#clg-chat-title {
+    justify-self: center;
+    max-width: 100%;
+    padding: 5px 10px;
+    border-radius: 12px;
+    background-color: var(--clg-surface-floor, transparent);
+}
+
+/* A recoverable entry must stay legible at narrow widths. */
+#clg-user-appearance-button { flex: 0 0 auto; width: auto; max-width: 100%; white-space: nowrap; }
+.clg-user-appearance-entry > small { flex-basis: 100%; min-width: 0; }
+
+
+/* MODULE: refined-ui.css */
+/* Clear 2.0 settings only. One glass sheet; grouped content has no nested blur. */
+#clg-appearance-dialog.clg-refined {
+    --clr-line: var(--clg-hairline, rgb(128 128 128 / .22));
+    --clr-fill: rgb(255 255 255 / .045);
+    --clr-muted-fill: rgb(128 128 128 / .075);
+    width: min(480px, calc(100vw - 32px));
+    height: min(780px, calc(var(--clg-viewport-height, 100dvh) - env(safe-area-inset-top, 0px) - 96px));
+    min-height: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    font-size: 17px;
+    font-weight: 400;
+    line-height: 1.45;
+    text-align: left;
+    isolation: isolate;
+}
+#clg-appearance-dialog.clg-refined,
+#clg-appearance-dialog.clg-refined * { box-sizing: border-box; min-width: 0; }
+#clg-appearance-dialog.clg-refined [hidden] { display: none !important; }
+#clg-appearance-dialog.clg-refined :is(button, input, select) {
+    font-family: inherit;
+    text-shadow: none;
+    -webkit-tap-highlight-color: transparent;
+}
+#clg-appearance-dialog.clg-refined button {
+    font-size: 17px;
+    font-style: normal;
+    line-height: 1.35;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    touch-action: manipulation;
+}
+#clg-appearance-dialog.clg-refined button:disabled,
+#clg-appearance-dialog.clg-refined input:disabled,
+#clg-appearance-dialog.clg-refined select:disabled { opacity: .42; cursor: default; }
+#clg-appearance-dialog.clg-refined :is(button, input, select, summary):focus-visible {
+    outline: 1.5px solid var(--clg-icon-color, currentColor);
+    outline-offset: -3px;
+}
+#clg-appearance-dialog.clg-refined svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.65;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+#clg-appearance-dialog.clg-refined .clr-sheet-handle {
+    display: none;
+    height: 4px;
+    min-height: 4px;
+    width: 34px;
+    margin: 10px auto 3px;
+    border-radius: 3px;
+    background: currentColor;
+    opacity: .24;
+    flex-shrink: 0;
+}
+#clg-appearance-dialog.clg-refined .clr-nav {
+    display: grid;
+    grid-template-columns: 80px minmax(0, 1fr) 80px;
+    align-items: center;
+    gap: 4px;
+    padding: 9px 12px 4px;
+    min-height: 56px;
+    flex: 0 0 auto;
+}
+#clg-appearance-dialog.clg-refined .clr-nav-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0;
+    min-height: 44px;
+    padding: 8px 6px;
+    font-size: 16px;
+    border-radius: 14px;
+    white-space: nowrap;
+    color: var(--clg-icon-color, currentColor);
+}
+#clg-appearance-dialog.clg-refined .clr-nav-action svg { width: 17px; margin-left: -3px; }
+#clg-appearance-dialog.clg-refined .clr-save {
+    justify-content: center;
+    justify-self: end;
+    min-width: 64px;
+    padding-inline: 13px;
+    font-weight: 600;
+    border: .5px solid var(--clr-line);
+    border-radius: 22px;
+    background: rgb(255 255 255 / .08);
+    box-shadow: inset 0 1px 1px rgb(255 255 255 / .10);
+}
+#clg-appearance-dialog.clg-refined .clr-nav-caption {
+    text-align: center;
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: var(--clr-title-progress, 0);
+}
+#clg-appearance-dialog.clg-refined .clr-context {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    min-height: 23px;
+    margin: 0 2px 14px;
+    padding: 0;
+    font-size: 13px;
+    flex-shrink: 0;
+}
+#clg-appearance-dialog.clg-refined .clr-context > span:first-child { flex-shrink: 0; }
+#clg-appearance-dialog.clg-refined .clr-current-name {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-weight: 500;
+}
+#clg-appearance-dialog.clg-refined .clr-dirty { flex-shrink: 0; margin-left: auto; font-size: 12px; opacity: .8; }
+#clg-appearance-dialog.clg-refined .clr-dirty.clr-dirty-active::before {
+    content: "";
+    display: inline-block;
+    width: 4px;
+    height: 4px;
+    margin: 0 5px 2px 0;
+    border-radius: 50%;
+    background: currentColor;
+}
+#clg-appearance-dialog.clg-refined .clr-profiles {
+    display: flex;
+    gap: 3px;
+    margin: 0 0 12px;
+    padding: 3px;
+    border: .5px solid var(--clr-line);
+    border-radius: 16px;
+    background: var(--clr-muted-fill);
+    flex: 0 0 auto;
+}
+#clg-appearance-dialog.clg-refined .clr-profiles button {
+    flex: 1 1 0;
+    min-height: 44px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    font-size: 16px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+#clg-appearance-dialog.clg-refined .clr-profiles button[aria-pressed="true"] {
+    background: rgb(255 255 255 / .14);
+    box-shadow: inset 0 0 0 .5px var(--SmartThemeBorderColor, rgb(255 255 255 / .25));
+    font-weight: 600;
+}
+#clg-appearance-dialog.clg-refined .clr-page-viewport {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    isolation: isolate;
+}
+#clg-appearance-dialog.clg-refined #clg-settings-scroll {
+    position: relative;
+    z-index: 1;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 4px 16px 24px;
+    scroll-behavior: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+}
+#clg-appearance-dialog.clg-refined .clr-outgoing-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    padding: 4px 16px 24px;
+    pointer-events: none;
+    user-select: none;
+}
+#clg-appearance-dialog.clg-refined .clr-outgoing-layer:empty { display: none; }
+#clg-appearance-dialog.clg-refined .clr-page { margin: 0; padding: 0; }
+#clg-appearance-dialog.clg-refined .clr-page h2 {
+    margin: 9px 2px 15px;
+    color: inherit;
+    font-size: 30px;
+    font-weight: 700;
+    line-height: 1.17;
+    letter-spacing: -.6px;
+    overflow-wrap: anywhere;
+    outline: none;
+    opacity: calc(1 - var(--clr-title-progress, 0));
+    transform-origin: left center;
+}
+#clg-appearance-dialog.clg-refined .clr-page h3.clr-section-title {
+    margin: 24px 14px 8px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.45;
+    color: inherit;
+}
+#clg-appearance-dialog.clg-refined .clr-group {
+    background: var(--clr-fill);
+    border: .5px solid var(--clr-line);
+    border-radius: 26px;
+    padding: 0 16px;
+    overflow: hidden;
+}
+#clg-appearance-dialog.clg-refined .clr-group > :not(:first-child) {
+    border-top: .5px solid var(--clr-line);
+}
+#clg-appearance-dialog.clg-refined .clr-group + .clr-group { margin-top: 20px; }
+#clg-appearance-dialog.clg-refined .clr-group + .clr-preview-card { margin-top: 20px; }
+#clg-appearance-dialog.clg-refined .clr-link-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: calc(100% + 32px);
+    min-height: 52px;
+    margin-inline: -16px;
+    padding: 12px 16px;
+    text-align: left;
+    border-radius: 0;
+}
+#clg-appearance-dialog.clg-refined .clr-group > .clr-link-row:not(:first-child) { border-top: 0; }
+#clg-appearance-dialog.clg-refined .clr-group > .clr-link-row:not(:first-child)::before {
+    content: "";
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    top: 0;
+    border-top: .5px solid var(--clr-line);
+    pointer-events: none;
+}
+#clg-appearance-dialog.clg-refined .clr-group > .clr-link-row.clr-has-icon:not(:first-child)::before {
+    left: 56px;
+}
+#clg-appearance-dialog.clg-refined .clr-row-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex: 1 1 auto;
+    overflow: hidden;
+}
+#clg-appearance-dialog.clg-refined .clr-row-label { font-size: 17px; font-weight: 400; }
+#clg-appearance-dialog.clg-refined .clr-row-value {
+    max-width: 46%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: right;
+    font-size: 14px;
+    opacity: .7;
+    font-variant-numeric: tabular-nums;
+}
+#clg-appearance-dialog.clg-refined .clr-row-copy small {
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.5;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: .7;
+}
+#clg-appearance-dialog.clg-refined .clr-row-icon {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    border-radius: 8px;
+    border: .5px solid var(--clr-line);
+    background: rgb(255 255 255 / .025);
+    color: var(--clg-icon-color, currentColor);
+}
+#clg-appearance-dialog.clg-refined .clr-row-icon svg { width: 18px; height: 18px; }
+#clg-appearance-dialog.clg-refined .clr-trailing-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--clg-icon-color, currentColor);
+}
+#clg-appearance-dialog.clg-refined .clr-trailing-icon svg { width: 22px; height: 22px; }
+#clg-appearance-dialog.clg-refined .clr-icon-preview-row {
+    display: flex;
+    justify-content: flex-end;
+    margin: 2px 2px 20px;
+}
+#clg-appearance-dialog.clg-refined .clr-theme-icon-preview {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: .5px solid var(--SmartThemeBorderColor, var(--clr-line));
+    border-radius: 50%;
+    color: var(--clg-icon-color, currentColor);
+    background: linear-gradient(140deg, rgb(255 255 255 / .08), transparent 55%), var(--clr-fill);
+    box-shadow: inset 0 1px 1px rgb(255 255 255 / .12);
+}
+#clg-appearance-dialog.clg-refined .clr-theme-icon-preview svg { width: 22px; height: 22px; }
+#clg-appearance-dialog.clg-refined .clr-icon-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 12px;
+    border: .5px solid var(--clr-line);
+    border-radius: 26px;
+    background: var(--clr-fill);
+}
+#clg-appearance-dialog.clg-refined .clr-icon-choice {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 112px;
+    padding: 16px 12px;
+    border: .5px solid transparent;
+    border-radius: 20px;
+    font-size: 16px;
+}
+#clg-appearance-dialog.clg-refined .clr-icon-choice-glyph {
+    display: flex;
+    color: var(--clg-icon-color, currentColor);
+}
+#clg-appearance-dialog.clg-refined .clr-icon-choice-glyph svg { width: 32px; height: 32px; }
+#clg-appearance-dialog.clg-refined .clr-icon-choice[aria-pressed="true"] {
+    border-color: var(--SmartThemeBorderColor, var(--clr-line));
+    background: linear-gradient(140deg, rgb(255 255 255 / .10), transparent 75%), rgb(255 255 255 / .045);
+    box-shadow: inset 0 1px 1px rgb(255 255 255 / .12);
+}
+#clg-appearance-dialog.clg-refined .clr-icon-check {
+    position: absolute;
+    display: none;
+    place-items: center;
+    top: 9px;
+    right: 9px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: rgb(255 255 255 / .88);
+    color: #252832;
+}
+#clg-appearance-dialog.clg-refined .clr-icon-check svg { width: 13px; height: 13px; stroke-width: 2; }
+#clg-appearance-dialog.clg-refined .clr-icon-choice[aria-pressed="true"] .clr-icon-check { display: grid; }
+#clg-appearance-dialog.clg-refined .clr-chevron { display: flex; flex: 0 0 13px; opacity: .65; }
+#clg-appearance-dialog.clg-refined .clr-chevron svg { width: 13px; height: 17px; }
+#clg-appearance-dialog.clg-refined .clr-control-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(100px, 54%);
+    align-items: center;
+    gap: 12px;
+    min-height: 52px;
+    padding: 4px 0;
+}
+#clg-appearance-dialog.clg-refined :is(.clr-control-row, .clr-range-row) > label {
+    font-size: 17px;
+    font-weight: 400;
+    color: inherit;
+    margin: 0;
+}
+#clg-appearance-dialog.clg-refined .clr-control-row > label > small {
+    display: block;
+    margin-top: 4px;
+    font-size: 11px;
+    line-height: 1.4;
+}
+#clg-appearance-dialog.clg-refined .clr-control-row:has(.clr-switch) {
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+#clg-appearance-dialog.clg-refined select {
+    margin: 0;
+    width: 100%;
+    max-width: 100%;
+    min-height: 44px;
+    padding: 6px 22px 6px 6px;
+    border: 0;
+    border-radius: 10px;
+    background-color: transparent;
+    color: inherit;
+    font-size: 16px;
+    font-weight: 400;
+    text-align: right;
+    text-overflow: ellipsis;
+}
+#clg-appearance-dialog.clg-refined input.clr-switch {
+    display: block;
+    position: relative;
+    appearance: none;
+    -webkit-appearance: none;
+    justify-self: end;
+    width: 46px;
+    min-width: 46px;
+    height: 28px;
+    margin: 8px 0;
+    padding: 0;
+    border: .5px solid rgb(128 128 128 / .4);
+    border-radius: 24px;
+    background: rgb(128 128 128 / .13);
+    box-shadow: inset 0 1px 2px rgb(0 0 0 / .06);
+    cursor: pointer;
+}
+#clg-appearance-dialog.clg-refined input.clr-switch::before { display: none !important; }
+#clg-appearance-dialog.clg-refined input.clr-switch::after {
+    content: "";
+    position: absolute;
+    display: block;
+    width: 21px;
+    height: 21px;
+    top: 3px;
+    left: 3px;
+    border: 0;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 4px rgb(0 0 0 / .16);
+    transform: none;
+}
+#clg-appearance-dialog.clg-refined input.clr-switch:checked {
+    background: rgb(255 255 255 / .28);
+    border-color: var(--clg-icon-color, rgb(220 220 225 / .7));
+}
+#clg-appearance-dialog.clg-refined input.clr-switch:checked::after { transform: translateX(18px); }
+#clg-appearance-dialog.clg-refined .clr-range-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px;
+    min-height: 78px;
+    padding: 10px 0 8px;
+}
+#clg-appearance-dialog.clg-refined .clr-range-row,
+body.clg-enhanced .drawer-content input[type="range"] {
+    --clr-thumb-fill: linear-gradient(145deg, rgb(255 255 255 / .58), rgb(255 255 255 / .14) 55%, rgb(235 238 245 / .32));
+    --clr-thumb-shadow: inset 0 1px 1px rgb(255 255 255 / .7), inset 0 -1px 1px rgb(255 255 255 / .22), 0 1px 4px rgb(0 0 0 / .16);
+}
+#clg-appearance-dialog.clg-refined .clr-number-value {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+#clg-appearance-dialog.clg-refined .clr-number-input {
+    width: 6.5ch;
+    min-width: 0;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+#clg-appearance-dialog.clg-refined .clr-number-input::-webkit-inner-spin-button,
+#clg-appearance-dialog.clg-refined .clr-number-input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+#clg-appearance-dialog.clg-refined .clr-range-row input[type="range"] {
+    grid-column: 1 / -1;
+    width: 100%;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    appearance: none;
+    -webkit-appearance: none;
+    border-radius: 4px;
+    background: transparent;
+    filter: none;
+    accent-color: #fff;
+    box-shadow: none;
+}
+#clg-appearance-dialog.clg-refined input[type="range"]::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 4px;
+    background: rgb(128 128 128 / .28);
+}
+#clg-appearance-dialog.clg-refined input[type="range"]::-webkit-slider-thumb {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 20px;
+    width: 32px;
+    margin-top: -8px;
+    border: .5px solid rgb(155 160 170 / .5);
+    border-radius: 999px;
+}
+#clg-appearance-dialog.clg-refined input[type="range"]::-webkit-slider-thumb,
+body.clg-enhanced .drawer-content input[type="range"]::-webkit-slider-thumb {
+    background: var(--clr-thumb-fill);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    box-shadow: var(--clr-thumb-shadow);
+}
+#clg-appearance-dialog.clg-refined input[type="range"]::-moz-range-track {
+    height: 4px;
+    border-radius: 4px;
+    background: rgb(128 128 128 / .28);
+}
+#clg-appearance-dialog.clg-refined input[type="range"]::-moz-range-thumb {
+    height: 20px;
+    width: 32px;
+    border: .5px solid rgb(155 160 170 / .5);
+    border-radius: 999px;
+}
+#clg-appearance-dialog.clg-refined input[type="range"]::-moz-range-thumb,
+body.clg-enhanced .drawer-content input[type="range"]::-moz-range-thumb {
+    background: var(--clr-thumb-fill);
+    backdrop-filter: blur(4px);
+    box-shadow: var(--clr-thumb-shadow);
+}
+#clg-appearance-dialog.clg-refined .clr-range-row.clr-is-disabled > :is(label, .clr-number-value) { opacity: .5; }
+#clg-appearance-dialog.clg-refined .clr-help {
+    margin: 8px 12px 15px;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.65;
+    color: inherit;
+    opacity: .72;
+}
+#clg-appearance-dialog.clg-refined .clr-reset {
+    display: block;
+    min-height: 44px;
+    margin: 16px 0 2px;
+    padding: 11px 12px;
+    font-size: 14px;
+    text-align: left;
+    color: var(--clg-icon-color, currentColor);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+#clg-appearance-dialog.clg-refined .clr-footer {
+    flex-shrink: 0;
+    padding: 9px 18px max(14px, env(safe-area-inset-bottom, 0px));
+    border-top: .5px solid var(--clr-line);
+    background: rgb(128 128 128 / .035);
+}
+#clg-appearance-dialog.clg-refined .clr-footer p {
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+#clg-appearance-dialog.clg-refined #clr-error {
+    margin-top: 6px;
+    padding: 7px 8px;
+    border: .5px dashed currentColor;
+    border-radius: 9px;
+}
+#clg-appearance-dialog.clg-refined .clr-name-editor { display: grid; gap: 10px; padding: 14px 0; }
+#clg-appearance-dialog.clg-refined .clr-name-editor label { font-size: 12px; margin: 0; color: inherit; }
+#clg-appearance-dialog.clg-refined :is(.clr-name-editor input, .clr-hex-input, .clr-number-input) {
+    margin: 0;
+    min-height: 44px;
+    padding: 9px 8px;
+    color: inherit;
+    border: .5px solid var(--clr-line);
+    border-radius: 10px;
+    background: transparent;
+    font-size: 16px;
+    font-weight: 400;
+    box-shadow: none;
+}
+#clg-appearance-dialog.clg-refined .clr-name-editor input { width: 100%; }
+#clg-appearance-dialog.clg-refined input[aria-invalid="true"] { border: 1px dashed currentColor; }
+#clg-appearance-dialog.clg-refined .clr-hex-input { width: 100%; text-align: right; font-variant-numeric: tabular-nums; }
+#clg-appearance-dialog.clg-refined .clr-swatch {
+    width: 27px;
+    height: 27px;
+    flex: 0 0 27px;
+    border: .5px solid rgb(128 128 128 / .5);
+    box-shadow: inset 0 .5px 1px rgb(255 255 255 / .2);
+    border-radius: 50%;
+}
+#clg-appearance-dialog.clg-refined .clr-color-hero {
+    position: relative;
+    margin: 6px 0 22px;
+    padding: 14px;
+    border: .5px solid var(--clr-line);
+    border-radius: 26px;
+}
+#clg-appearance-dialog.clg-refined .clr-color-picker-label {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    margin: 0;
+    font-size: 12px;
+    color: inherit;
+}
+#clg-appearance-dialog.clg-refined .clr-color-preview {
+    display: block;
+    width: 90px;
+    height: 90px;
+    background: var(--clr-editor-color);
+    border: .5px solid rgb(128 128 128 / .4);
+    border-radius: 28px;
+    box-shadow: inset 0 1px 2px rgb(255 255 255 / .2);
+}
+#clg-appearance-dialog.clg-refined .clr-color-picker {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+#clg-appearance-dialog.clg-refined .clr-color-hero:focus-within { outline: 1.5px solid currentColor; outline-offset: -3px; }
+#clg-appearance-dialog.clg-refined .clr-rgb-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    padding: 13px 0;
+}
+#clg-appearance-dialog.clg-refined .clr-rgb-row .clr-range-row { grid-template-columns: minmax(0, 1fr); padding: 0; }
+#clg-appearance-dialog.clg-refined .clr-rgb-row label { font-size: 12px; color: inherit; margin: 0; }
+#clg-appearance-dialog.clg-refined .clr-rgb-row .clr-number-input { width: 100%; }
+#clg-appearance-dialog.clg-refined .clr-preview-card {
+    padding: 0;
+    margin: 0 0 17px;
+    border: .5px solid var(--clr-line);
+    border-radius: 26px;
+    background: rgb(255 255 255 / .025);
+    overflow: hidden;
+}
+#clg-appearance-dialog.clg-refined .clr-preview-card > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 52px;
+    gap: 10px;
+    padding: 12px 16px;
+    font-size: 15px;
+    cursor: pointer;
+    list-style: none;
+}
+#clg-appearance-dialog.clg-refined .clr-preview-card > summary::-webkit-details-marker { display: none; }
+#clg-appearance-dialog.clg-refined .clr-preview-chevron { display: flex; }
+#clg-appearance-dialog.clg-refined .clr-preview-chevron svg { width: 12px; height: 14px; }
+#clg-appearance-dialog.clg-refined .clr-preview-card[open] .clr-preview-chevron { transform: rotate(90deg); }
+#clg-appearance-dialog.clg-refined .clr-sample {
+    display: grid;
+    grid-template-columns: minmax(calc(var(--clr-preview-floor-size, 13px) * 2.4), max-content) minmax(0, 1fr);
+    column-gap: var(--clr-preview-name-gap, 10px);
+    row-gap: 8px;
+    padding: 7px var(--clr-preview-padding, 12px) 16px;
+    overflow-wrap: anywhere;
+    font-family: inherit;
+}
+#clg-appearance-dialog.clg-refined .clr-sample-meta { display: contents; }
+#clg-appearance-dialog.clg-refined .clr-sample-floor { grid-column: 1; grid-row: 1; font-variant-numeric: tabular-nums; align-self: baseline; }
+#clg-appearance-dialog.clg-refined .clr-sample-name { grid-column: 2; grid-row: 1; align-self: baseline; }
+#clg-appearance-dialog.clg-refined .clr-sample-body {
+    grid-column: 2;
+    grid-row: 2;
+    font-size: var(--clr-preview-body-size, 16px);
+    font-weight: var(--clr-preview-weight, 400);
+    font-style: normal;
+    line-height: var(--clr-preview-line, 1.5);
+    letter-spacing: var(--clr-preview-letter, 0px);
+    text-align: left;
+}
+#clg-appearance-dialog.clg-refined .clr-sample-body p { margin: 0; }
+#clg-appearance-dialog.clg-refined .clr-sample-body p + p { margin-top: var(--clr-preview-paragraph, 8px); }
+#clg-appearance-dialog.clg-refined .clr-sample-body q { quotes: none; }
+#clg-appearance-dialog.clg-refined .clr-sample-body q::before,
+#clg-appearance-dialog.clg-refined .clr-sample-body q::after { content: none; }
+#clg-appearance-dialog.clg-refined .clr-sample-body em { font-style: italic; }
+#clg-appearance-dialog.clg-refined .clr-sample-body strong { font-weight: bolder; }
+#clg-appearance-dialog.clg-refined .clr-sample.clr-no-floors { grid-template-columns: minmax(0, 1fr); }
+#clg-appearance-dialog.clg-refined .clr-no-floors .clr-sample-floor { display: none; }
+#clg-appearance-dialog.clg-refined .clr-no-floors .clr-sample-name { grid-column: 1; }
+#clg-appearance-dialog.clg-refined .clr-material-sample {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    place-items: center;
+    min-height: 155px;
+    margin: 0 0 20px;
+    border: .5px solid var(--clr-line);
+    border-radius: 26px;
+    overflow: hidden;
+}
+#clg-appearance-dialog.clg-refined .clr-material-orb {
+    position: absolute;
+    inset: 15px 22px;
+    border-radius: 50%;
+    transform: rotate(-25deg);
+    background: linear-gradient(125deg, rgb(255 255 255 / .34), rgb(128 128 128 / .06) 42%, rgb(255 255 255 / .22));
+}
+#clg-appearance-dialog.clg-refined .clr-material-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    align-items: center;
+    justify-content: center;
+    width: 64%;
+    min-height: 88px;
+    border: .5px solid var(--SmartThemeBorderColor);
+    border-radius: 26px;
+}
+#clg-appearance-dialog.clg-refined .clr-material-tile > span { font-size: 22px; font-weight: 600; letter-spacing: -.3px; }
+#clg-appearance-dialog.clg-refined .clr-material-tile > small { font-size: 10px; }
+#clg-appearance-dialog.clg-refined .clr-confirm-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 12;
+    display: flex;
+    align-items: flex-end;
+    padding: 12px;
+    background: rgb(0 0 0 / .12);
+}
+#clg-appearance-dialog.clg-refined .clr-confirm-sheet {
+    width: 100%;
+    padding: 18px 16px 8px;
+    border: .5px solid var(--SmartThemeBorderColor, rgb(255 255 255 / .2));
+    border-radius: 22px;
+    background:
+        linear-gradient(140deg, rgb(255 255 255 / .07), transparent 45%, rgb(255 255 255 / .025)),
+        linear-gradient(var(--SmartThemeBlurTintColor, rgb(30 32 38 / .20)), var(--SmartThemeBlurTintColor, rgb(30 32 38 / .20))),
+        var(--clg-surface-floor, transparent);
+    -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength, 24px)) saturate(140%);
+    backdrop-filter: blur(var(--SmartThemeBlurStrength, 24px)) saturate(140%);
+    color: inherit;
+    box-shadow: var(--clg-refined-shadow, 0 10px 28px rgb(0 0 0 / .2));
+}
+#clg-appearance-dialog.clg-refined .clr-confirm-sheet h3 { margin: 2px 0 10px; font-size: 17px; font-weight: 600; color: inherit; }
+#clg-appearance-dialog.clg-refined .clr-confirm-sheet p { margin: 0 0 16px; font-size: 13px; line-height: 1.65; color: inherit; }
+#clg-appearance-dialog.clg-refined .clr-confirm-sheet button {
+    display: block;
+    width: 100%;
+    min-height: 48px;
+    padding: 10px;
+    border-top: .5px solid rgb(255 255 255 / .15);
+    border-radius: 0;
+    font-size: 15px;
+}
+#clg-appearance-dialog.clg-refined #clr-confirm-no { font-weight: 600; }
+#clg-appearance-dialog.clg-refined .clr-confirm-sheet button:focus-visible {
+    outline: 1.5px solid var(--clg-icon-color, currentColor);
+    outline-offset: -4px;
+}
+
+/* A wallpaper belongs to the selected profile, while the picker is shared. */
+#clg-appearance-dialog.clg-refined .clr-wallpaper-preview {
+    position: relative;
+    width: min(250px, 100%);
+    height: 300px;
+    margin: 0 auto 22px;
+    overflow: hidden;
+    border: .5px solid var(--clr-line);
+    border-radius: 26px;
+    background: var(--clr-muted-fill);
+}
+#clg-appearance-dialog.clg-refined .clr-wallpaper-preview > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+    border: 0;
+    border-radius: inherit;
+}
+#clg-appearance-dialog.clg-refined .clr-wallpaper-preview[data-clr-wallpaper-fit="contain"] > img { object-fit: contain; }
+#clg-appearance-dialog.clg-refined .clr-wallpaper-preview[data-clr-wallpaper-fit="stretch"] > img { object-fit: fill; }
+#clg-appearance-dialog.clg-refined .clr-wallpaper-preview[data-clr-wallpaper-fit="center"] > img { object-fit: none; }
+#clg-appearance-dialog.clg-refined .clr-wallpaper-preview > figcaption {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 24px 14px 12px;
+    overflow: hidden;
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #fff;
+    background: linear-gradient(transparent, rgb(0 0 0 / .65));
+}
+#clg-appearance-dialog.clg-refined .clr-wallpaper-empty {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    padding: 20px;
+    color: inherit;
+    font-size: 14px;
+}
+#clg-appearance-dialog.clg-refined .clr-wallpaper-empty svg { width: 36px; height: 36px; opacity: .65; }
+#clg-appearance-dialog.clg-refined .clr-wallpaper-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 200px;
+    gap: 10px;
+    padding: 22px 14px;
+    text-align: center;
+}
+#clg-appearance-dialog.clg-refined .clr-wallpaper-state > p { margin: 0; }
+#clg-appearance-dialog.clg-refined .clr-wallpaper-state > svg { width: 36px; height: 36px; margin-bottom: 8px; opacity: .65; }
+#clg-appearance-dialog.clg-refined .clr-wallpaper-retry {
+    min-height: 44px;
+    padding: 10px 18px;
+    margin-top: 5px;
+    border: .5px solid var(--clr-line);
+    border-radius: 20px;
+    background: var(--clr-fill);
+    font-size: 15px;
+}
+#clg-appearance-dialog.clg-refined .clr-wallpaper-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin: 0 0 12px;
+}
+#clg-appearance-dialog.clg-refined .clr-wallpaper-choice {
+    position: relative;
+    display: block;
+    width: 100%;
+    padding: 0;
+    text-align: left;
+    overflow: hidden;
+    border: .5px solid var(--clr-line);
+    border-radius: 19px;
+    background: var(--clr-muted-fill);
+}
+#clg-appearance-dialog.clg-refined .clr-wallpaper-choice > img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    object-fit: cover;
+    object-position: center;
+    border: 0;
+    border-radius: 0;
+}
+#clg-appearance-dialog.clg-refined .clr-wallpaper-name {
+    display: block;
+    padding: 9px 10px 10px;
+    overflow: hidden;
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+#clg-appearance-dialog.clg-refined .clr-wallpaper-choice[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 1px var(--clg-icon-color, currentColor);
+}
+#clg-appearance-dialog.clg-refined .clr-wallpaper-check {
+    position: absolute;
+    display: none;
+    place-items: center;
+    top: 10px;
+    right: 10px;
+    width: 24px;
+    height: 24px;
+    border: 1px solid rgb(255 255 255 / .75);
+    border-radius: 50%;
+    background: rgb(255 255 255 / .92);
+    color: #252832;
+    box-shadow: 0 1px 8px rgb(0 0 0 / .18);
+}
+#clg-appearance-dialog.clg-refined .clr-wallpaper-check > svg { width: 15px; height: 15px; stroke-width: 2; }
+#clg-appearance-dialog.clg-refined .clr-wallpaper-choice[aria-pressed="true"] .clr-wallpaper-check { display: grid; }
+@media (hover: hover) {
+    #clg-appearance-dialog.clg-refined :is(.clr-link-row, .clr-nav-action, .clr-profiles button, .clr-icon-choice):hover { background-color: rgb(128 128 128 / .08); }
+}
+@media (max-width: 600px) {
+    #clg-appearance-dialog.clg-refined {
+        inset: auto 8px calc(var(--clg-keyboard-inset, 0px) + max(8px, var(--clg-bottom-safe, env(safe-area-inset-bottom, 0px)))) 8px;
+        width: auto;
+        height: min(860px, calc(var(--clg-viewport-height, 100dvh) - env(safe-area-inset-top, 0px) - max(12px, var(--clg-bottom-safe, env(safe-area-inset-bottom, 0px))) - 24px));
+        max-height: calc(var(--clg-viewport-height, 100dvh) - env(safe-area-inset-top, 0px) - max(12px, var(--clg-bottom-safe, env(safe-area-inset-bottom, 0px))) - 24px);
+    }
+    #clg-appearance-dialog.clg-refined .clr-sheet-handle { display: block; }
+    #clg-appearance-dialog.clg-refined .clr-nav { padding-top: 0; min-height: 49px; }
+    #clg-appearance-dialog.clg-refined .clr-footer { padding-bottom: 14px; }
+}
+@media (max-width: 350px) {
+    #clg-appearance-dialog.clg-refined :is(#clg-settings-scroll, .clr-outgoing-layer) { padding-inline: 13px; }
+    #clg-appearance-dialog.clg-refined .clr-page h2 { font-size: 27px; }
+    #clg-appearance-dialog.clg-refined .clr-control-row { gap: 6px; grid-template-columns: minmax(0, 1fr) minmax(98px, 55%); }
+    #clg-appearance-dialog.clg-refined .clr-rgb-row { gap: 7px; }
+    #clg-appearance-dialog.clg-refined .clr-nav { grid-template-columns: 70px minmax(0, 1fr) 70px; }
+}
+
+
+/* MODULE: refined-surfaces.css */
+/* Clear Refined · main surfaces and iOS-style settings launcher.
+   Append after the native theme and companion styles. Never override native
+   generation-control visibility, drawer open/close state or viewport metrics. */
+body.clg-enhanced.clg-refined-runtime {
+    --clg-refined-group-radius: 26px;
+    --clg-refined-row-size: 54px;
+}
+
+/* The two main actions have identical circular geometry. */
+body.clg-enhanced.clg-refined-runtime #clg-toolbar {
+    left: max(16px, env(safe-area-inset-left, 0px));
+    right: max(16px, env(safe-area-inset-right, 0px));
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    height: 44px;
+    gap: 12px;
+}
+body.clg-enhanced.clg-refined-runtime #clg-toolbar > .clg-icon-button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    flex: 0 0 44px;
+    padding: 0;
+    border-radius: 50%;
+}
+body.clg-enhanced.clg-refined-runtime #clg-toolbar > .clg-icon-button svg { width: 21px; height: 21px; }
+body.clg-enhanced.clg-refined-runtime #clg-chat-title { font-size: 17px; font-weight: 600; }
+
+/* One launcher sheet, one appearance row, one uninterrupted nine-row group.
+   The controller closes this dialog before opening a native drawer. */
+body.clg-enhanced.clg-refined-runtime #clg-menu.clg-settings-menu {
+    position: fixed;
+    top: calc(var(--clg-viewport-top, 0px) + env(safe-area-inset-top, 0px) + 68px);
+    left: max(16px, env(safe-area-inset-left, 0px));
+    right: auto;
+    bottom: auto;
+    width: min(440px, calc(100dvw - 32px));
+    max-width: none;
+    max-height: calc(var(--clg-viewport-height, 100dvh) - env(safe-area-inset-top, 0px) - var(--clg-bottom-safe, env(safe-area-inset-bottom, 0px)) - 88px);
+    margin: 0;
+    padding: 0;
+    border-radius: 30px;
+    overflow: hidden;
+    grid-template-columns: none;
+    gap: 0;
+    text-align: left;
+}
+body.clg-enhanced.clg-refined-runtime #clg-menu.clg-settings-menu[open] { display: flex; flex-direction: column; }
+body.clg-enhanced.clg-refined-runtime #clg-menu.clg-settings-menu:not([open]),
+body.clg-enhanced.clg-refined-runtime #clg-menu.clg-settings-menu[hidden] { display: none !important; }
+body.clg-enhanced.clg-refined-runtime #clg-menu::backdrop { background: rgb(0 0 0 / .09); }
+body.clg-enhanced.clg-refined-runtime #clg-menu .clg-settings-header {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px 20px 14px;
+}
+body.clg-enhanced.clg-refined-runtime #clg-menu .clg-settings-header h2 {
+    margin: 0;
+    font-size: 30px;
+    line-height: 1.25;
+    font-weight: 700;
+    color: inherit;
+    letter-spacing: -.025em;
+}
+body.clg-enhanced.clg-refined-runtime #clg-menu .clg-menu-done {
+    min-width: 56px;
+    min-height: 44px;
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 18px;
+    background: var(--clg-control-fill);
+    font-size: 16px;
+    font-weight: 500;
+}
+body.clg-enhanced.clg-refined-runtime #clg-menu-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0 16px 20px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+}
+body.clg-enhanced.clg-refined-runtime #clg-menu :is(.clg-menu-appearance-group, .clg-menu-native-group) {
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: .5px solid var(--clg-hairline);
+    border-radius: var(--clg-refined-group-radius);
+    background: var(--clg-control-fill);
+}
+body.clg-enhanced.clg-refined-runtime #clg-menu .clg-menu-appearance-group { margin-bottom: 24px; }
+body.clg-enhanced.clg-refined-runtime #clg-menu .clg-menu-item {
+    position: relative;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    width: 100%;
+    min-width: 0;
+    min-height: var(--clg-refined-row-size);
+    margin: 0;
+    padding: 11px 16px;
+    gap: 12px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    text-align: start;
+    line-height: 1.35;
+    font-size: 17px;
+    font-weight: 400;
+}
+body.clg-enhanced.clg-refined-runtime #clg-menu .clg-menu-native-group > .clg-menu-item + .clg-menu-item::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 56px;
+    right: 16px;
+    border-top: .5px solid var(--clg-hairline);
+    pointer-events: none;
+}
+body.clg-enhanced.clg-refined-runtime #clg-menu .clg-menu-item:first-child { border-top-left-radius: var(--clg-refined-group-radius); border-top-right-radius: var(--clg-refined-group-radius); }
+body.clg-enhanced.clg-refined-runtime #clg-menu .clg-menu-item:last-child { border-bottom-left-radius: var(--clg-refined-group-radius); border-bottom-right-radius: var(--clg-refined-group-radius); }
+body.clg-enhanced.clg-refined-runtime #clg-menu .clg-menu-icon {
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    border-radius: 8px;
+    border-color: var(--clg-hairline);
+    background: var(--clg-control-fill);
+}
+body.clg-enhanced.clg-refined-runtime #clg-menu .clg-menu-icon svg { width: 19px; height: 19px; }
+body.clg-enhanced.clg-refined-runtime #clg-menu .clg-menu-label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+body.clg-enhanced.clg-refined-runtime #clg-menu .clg-menu-chevron { display: inline-flex; flex: 0 0 12px; opacity: .65; }
+body.clg-enhanced.clg-refined-runtime #clg-menu .clg-menu-chevron svg { width: 12px; height: 18px; }
+body.clg-enhanced.clg-refined-runtime #clg-menu .clg-menu-item:focus-visible { outline-offset: -3px; }
+@media (hover: hover) {
+    body.clg-enhanced.clg-refined-runtime #clg-menu .clg-menu-item:not(:disabled):hover { background: var(--clg-control-hover); }
+}
+
+/* Native drawer bodies retain their own controls, event handlers and scroll
+   containers. Only the injected navigation header gets a shared rhythm. */
+body.clg-enhanced.clg-refined-runtime .clg-panel-toolbar { min-height: 48px; margin-bottom: 16px; padding-bottom: 12px; }
+body.clg-enhanced.clg-refined-runtime .clg-panel-toolbar > span { font-size: 17px; line-height: 1.35; font-weight: 600; }
+body.clg-enhanced.clg-refined-runtime .clg-panel-toolbar .clg-icon-button { width: 40px; height: 40px; flex: 0 0 40px; }
+body.clg-enhanced.clg-refined-runtime .drawer-content { border-radius: 30px; }
+
+/* Recent chats: touching rows form one group. Existing pin/edit/delete
+   controls remain reachable unless the runtime adds its action-menu class. */
+body.clg-enhanced.clg-refined-runtime #chat .welcomePanel {
+    padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+    gap: 20px;
+}
+body.clg-enhanced.clg-refined-runtime .welcomePanel .recentChatsTitle { font-size: 28px; font-weight: 700; line-height: 1.25; }
+body.clg-enhanced.clg-refined-runtime .welcomePanel .welcomeHeaderVersionDisplay { font-size: 12px; font-weight: 400; }
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList { gap: 0; }
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList .recentChat {
+    position: relative;
+    min-height: 104px;
+    margin: 0;
+    padding: 16px;
+    border-radius: 0;
+    border: .5px solid var(--SmartThemeBorderColor);
+    border-top: 0;
+    border-bottom: 0;
+    background: linear-gradient(var(--SmartThemeBlurTintColor), var(--SmartThemeBlurTintColor)), var(--clg-surface-floor, transparent);
+}
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList .recentChat:first-child {
+    border-top: .5px solid var(--SmartThemeBorderColor);
+    border-radius: 26px 26px 0 0;
+}
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList .recentChat:not(:has(~ .recentChat)) {
+    border-bottom: .5px solid var(--SmartThemeBorderColor);
+    border-bottom-left-radius: 26px;
+    border-bottom-right-radius: 26px;
+}
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList .recentChat + .recentChat::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 16px;
+    right: 16px;
+    border-top: .5px solid var(--clg-hairline);
+    pointer-events: none;
+}
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList .recentChat .chatNameContainer { gap: 4px 8px; }
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList .recentChat .chatName { font-size: 16px; }
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList .recentChat .chatMessageContainer { gap: 7px; }
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList .recentChat .chatMessage { font-size: 14px; line-height: 1.55; }
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList .recentChat .chatActions { gap: 1px; }
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList .recentChat .chatActions button { width: 30px; height: 34px; min-height: 34px; }
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList .showMoreChats {
+    width: auto;
+    min-width: 88px;
+    height: 40px;
+    min-height: 40px;
+    margin: 20px auto 0;
+    padding: 8px 20px;
+    border-radius: 20px;
+}
+
+/* Standard composer rests at approximately 82px (70px content + padding).
+   Native inline textarea height still wins as text grows; QR/attachments
+   retain their own rows outside #nonQRFormItems. */
+body.clg-enhanced.clg-refined-runtime #form_sheld {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+body.clg-enhanced.clg-refined-runtime #send_form { padding: 6px; border-radius: 26px; }
+body.clg-enhanced.clg-refined-runtime #send_form:not(.compact) { min-height: 82px; }
+body.clg-enhanced.clg-refined-runtime #send_form:not(.compact) #nonQRFormItems {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 8px;
+    min-width: 0;
+    min-height: 70px;
+}
+body.clg-enhanced.clg-refined-runtime #send_form:not(.compact) #leftSendForm,
+body.clg-enhanced.clg-refined-runtime #send_form:not(.compact) #rightSendForm {
+    flex: 0 0 34px;
+    width: 34px;
+    min-width: 34px;
+    max-width: 34px;
+    height: auto;
+    min-height: 70px;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px;
+}
+body.clg-enhanced.clg-refined-runtime #send_form #leftSendForm > div,
+body.clg-enhanced.clg-refined-runtime #send_form #rightSendForm > div,
+body.clg-enhanced.clg-refined-runtime #send_form #rightSendForm > #send_but {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    min-height: 34px;
+    flex: 0 0 34px;
+    padding: 0;
+    margin: 0;
+    border: .5px solid var(--clg-hairline);
+    border-radius: 50%;
+    background: var(--clg-control-fill);
+    color: var(--clg-icon-color);
+    font-size: 18px;
+    line-height: 1;
+    align-items: center;
+    justify-content: center;
+    filter: none;
+}
+body.clg-enhanced.clg-refined-runtime #send_form #send_textarea {
+    width: 0;
+    min-width: 0;
+    flex: 1 1 0;
+    max-height: min(38dvh, calc(var(--clg-viewport-height, 100dvh) * .38), 280px);
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    resize: none;
+    font-size: 16px;
+    line-height: 22px;
+}
+body.clg-enhanced.clg-refined-runtime #send_form:not(.compact) #send_textarea { min-height: 70px; height: 70px; padding: 12px 4px; }
+body.clg-enhanced.clg-refined-runtime #send_form.compact { min-height: 54px; }
+body.clg-enhanced.clg-refined-runtime #send_form.compact #nonQRFormItems { min-height: 42px; align-items: center; gap: 5px; }
+body.clg-enhanced.clg-refined-runtime #send_form.compact #leftSendForm,
+body.clg-enhanced.clg-refined-runtime #send_form.compact #rightSendForm {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    height: 42px;
+    min-height: 42px;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 2px;
+}
+body.clg-enhanced.clg-refined-runtime #send_form.compact #send_textarea { min-height: 42px; height: 42px; padding: 10px 3px; }
+@supports (field-sizing: content) {
+    body.clg-enhanced.clg-refined-runtime #send_form:not(.compact) #send_textarea,
+    body.clg-enhanced.clg-refined-runtime #send_form.compact #send_textarea { height: auto; field-sizing: content; }
+}
+
+@media (max-width: 600px) {
+    body.clg-enhanced.clg-refined-runtime #clg-menu.clg-settings-menu {
+        inset: auto 8px calc(var(--clg-keyboard-inset, 0px) + max(8px, var(--clg-bottom-safe, env(safe-area-inset-bottom, 0px)))) 8px;
+        width: auto;
+        max-height: calc(var(--clg-viewport-height, 100dvh) - env(safe-area-inset-top, 0px) - max(12px, var(--clg-bottom-safe, env(safe-area-inset-bottom, 0px))) - 24px);
+        border-radius: 30px;
+    }
+}
+@media (max-width: 350px) {
+    body.clg-enhanced.clg-refined-runtime #clg-menu-list { padding-inline: 12px; }
+    body.clg-enhanced.clg-refined-runtime #clg-menu .clg-menu-item { padding-inline: 12px; gap: 10px; font-size: 16px; }
+    body.clg-enhanced.clg-refined-runtime #clg-menu .clg-menu-native-group > .clg-menu-item + .clg-menu-item::before { left: 50px; right: 12px; }
+    body.clg-enhanced.clg-refined-runtime #form_sheld { padding-inline: 10px; }
+    body.clg-enhanced.clg-refined-runtime #send_form:not(.compact) #nonQRFormItems { gap: 5px; }
+}
+
+
+/* MODULE: home-controller.css */
+/* Native home enhancements are conditional on the running controller. */
+body.clg-enhanced.clg-refined-runtime.clg-home-screen #form_sheld {
+    display: none !important;
+}
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .chatActions.clg-home-actions-ready button.clg-home-action-proxied {
+    display: none !important;
+}
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList .recentChat .chatActions button.clg-home-more {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    padding: 0;
+    margin: 0;
+    border: .5px solid var(--clg-hairline);
+    border-radius: 50%;
+    color: var(--clg-icon-color);
+    background: var(--clg-control-fill);
+    box-shadow: none;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+body.clg-enhanced.clg-refined-runtime .clg-home-more > svg {
+    width: 21px;
+    height: 21px;
+    pointer-events: none;
+}
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList .recentChat .chatActions button.clg-home-more:is(:hover, :active, [aria-expanded="true"]) {
+    background: var(--clg-control-hover);
+}
+body.clg-enhanced.clg-refined-runtime .clg-home-action-menu {
+    position: fixed;
+    inset: auto;
+    z-index: 10020;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: 226px;
+    max-width: calc(100vw - 24px);
+    padding: 5px;
+    margin: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: .5px solid var(--SmartThemeBorderColor);
+    border-radius: 21px;
+    color: var(--SmartThemeBodyColor);
+    background: var(--clg-glass-light), var(--SmartThemeBlurTintColor);
+    -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength)) saturate(135%);
+    backdrop-filter: blur(var(--SmartThemeBlurStrength)) saturate(135%);
+    box-shadow: var(--clg-refined-shadow, var(--clg-glass-shadow));
+    font-family: var(--mainFontFamily);
+    font-size: 15px;
+    line-height: 1.4;
+    text-shadow: none;
+    text-align: start;
+}
+body.clg-enhanced.clg-refined-runtime .clg-home-action-menu .clg-home-action {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 46px;
+    padding: 10px 13px;
+    margin: 0;
+    border: 0;
+    border-radius: 16px;
+    background: transparent;
+    color: inherit;
+    box-shadow: none;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+body.clg-enhanced.clg-refined-runtime .clg-home-action-menu .clg-home-action + .clg-home-action::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 45px;
+    right: 12px;
+    height: .5px;
+    background: var(--clg-hairline);
+    pointer-events: none;
+}
+body.clg-enhanced.clg-refined-runtime .clg-home-action-menu .clg-home-action > svg {
+    flex: 0 0 19px;
+    width: 19px;
+    height: 19px;
+    color: var(--clg-icon-color);
+    pointer-events: none;
+}
+body.clg-enhanced.clg-refined-runtime .clg-home-action-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+body.clg-enhanced.clg-refined-runtime .clg-home-action-check { color: var(--clg-icon-color); }
+body.clg-enhanced.clg-refined-runtime .clg-home-action-menu .clg-home-action:is(:hover, :focus-visible, :active):not(:disabled) {
+    background: var(--clg-control-hover);
+}
+body.clg-enhanced.clg-refined-runtime .clg-home-action-menu .clg-home-action:disabled {
+    opacity: .4;
+    cursor: default;
+}
+body.clg-enhanced.clg-refined-runtime .clg-home-more:focus-visible,
+body.clg-enhanced.clg-refined-runtime .clg-home-action-menu .clg-home-action:focus-visible {
+    outline: 2px solid var(--clg-icon-color);
+    outline-offset: 2px;
+}
+
+
+/* MODULE: refined-material.css */
+/* Clear Refined · glass lighting and wallpaper veil.
+   All colors, tint alpha and blur continue to come from the active profile.
+   Runtime ownership is scoped so disabling the extension restores the theme. */
+body.clg-enhanced.clg-refined-runtime {
+    --clg-refined-rim: clamp(0, var(--clg-optic-rim, .414), 1);
+    --clg-refined-soft: clamp(0, var(--clg-optic-soft, .05), 1);
+    --clg-refined-depth: clamp(0, var(--clg-optic-depth, .18), 1);
+    /* Baseline Clear lighting. Unlike the old static L1 patch, edge light
+       reaches zero with the profile's border/edge control. */
+    --clg-refined-shadow:
+        inset 0 .5px 0 rgb(255 255 255 / calc(var(--clg-refined-rim) * .5)),
+        inset 0 -.5px 0 rgb(255 255 255 / calc(var(--clg-refined-rim) * .12)),
+        0 6px 22px rgb(0 0 0 / .13);
+    --clg-refined-small-shadow:
+        inset 0 .5px 0 rgb(255 255 255 / calc(var(--clg-refined-rim) * .45)),
+        0 2px 6px rgb(0 0 0 / .1);
+    --clg-refined-row-shadow: 0 0 0 transparent;
+}
+body.clg-enhanced.clg-refined-runtime.clg-optics-enabled {
+    --clg-refined-shadow:
+        inset 0 1px 1px rgb(255 255 255 / var(--clg-refined-rim)),
+        inset 1px 0 2px rgb(255 255 255 / var(--clg-refined-soft)),
+        inset -1px 0 2px rgb(255 255 255 / var(--clg-refined-soft)),
+        inset 0 -1px 2px rgb(255 255 255 / var(--clg-refined-soft)),
+        0 5px 16px rgb(0 0 0 / var(--clg-refined-depth));
+    --clg-refined-small-shadow:
+        inset 0 .75px 1px rgb(255 255 255 / calc(var(--clg-refined-rim) * .8)),
+        inset 0 -.5px 1px rgb(255 255 255 / var(--clg-refined-soft)),
+        0 2px 6px rgb(0 0 0 / calc(var(--clg-refined-depth) * .6));
+    --clg-refined-row-shadow:
+        inset .5px 0 1px rgb(255 255 255 / var(--clg-refined-soft)),
+        inset -.5px 0 1px rgb(255 255 255 / var(--clg-refined-soft));
+}
+
+/* These selectors deliberately outrank the previously released L1 patch's
+   !important declarations, including when that patch lives in custom CSS. */
+body.clg-enhanced.clg-refined-runtime #clg-menu,
+body.clg-enhanced.clg-refined-runtime #clg-appearance-dialog,
+body.clg-enhanced.clg-refined-runtime #send_form,
+body.clg-enhanced.clg-refined-runtime #options .options-content,
+body.clg-enhanced.clg-refined-runtime #extensionsMenu,
+body.clg-enhanced.clg-refined-runtime .drawer-content,
+body.clg-enhanced.clg-refined-runtime .popup:not(.transparent_dialogue_popup) {
+    box-shadow: var(--clg-refined-shadow) !important;
+}
+body.clg-enhanced.clg-refined-runtime #clg-toolbar > .clg-icon-button,
+body.clg-enhanced.clg-refined-runtime #top-settings-holder > .drawer > .drawer-toggle {
+    box-shadow: var(--clg-refined-small-shadow) !important;
+}
+body.clg-enhanced.clg-refined-runtime #clg-toolbar > .clg-icon-button:active {
+    box-shadow:
+        inset 0 1px 3px rgb(0 0 0 / calc(var(--clg-refined-depth) * .8)),
+        inset 0 -.5px 1px rgb(255 255 255 / calc(var(--clg-refined-rim) * .7)) !important;
+}
+
+/* Uniform composer faces: the native send button has no extra optical layer. */
+body.clg-enhanced.clg-refined-runtime #send_form #leftSendForm > div,
+body.clg-enhanced.clg-refined-runtime #send_form #rightSendForm > div,
+body.clg-enhanced.clg-refined-runtime #send_form #rightSendForm > #send_but,
+body.clg-enhanced.clg-refined-runtime .clg-menu-icon {
+    box-shadow: none !important;
+}
+body.clg-enhanced.clg-refined-runtime #send_form #leftSendForm > div:active,
+body.clg-enhanced.clg-refined-runtime #send_form #rightSendForm > div:active,
+body.clg-enhanced.clg-refined-runtime #send_form #rightSendForm > #send_but:active {
+    box-shadow: inset 0 1px 2px rgb(0 0 0 / calc(var(--clg-refined-depth) * .8)) !important;
+}
+
+/* The native recent-chat rows touch edge-to-edge. Keep side glints through
+   the list, with top/bottom light only at the outside ends of the group. */
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList .recentChat {
+    box-shadow: var(--clg-refined-row-shadow) !important;
+}
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList .recentChat:first-child {
+    box-shadow:
+        inset 0 .75px 1px rgb(255 255 255 / calc(var(--clg-refined-rim) * .75)),
+        var(--clg-refined-row-shadow) !important;
+}
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList .recentChat:not(:has(~ .recentChat)) {
+    box-shadow:
+        inset 0 -.75px 1px rgb(255 255 255 / var(--clg-refined-soft)),
+        var(--clg-refined-row-shadow) !important;
+}
+body.clg-enhanced.clg-refined-runtime .welcomeRecent .recentChatList .recentChat:first-child:not(:has(~ .recentChat)) {
+    box-shadow:
+        inset 0 .75px 1px rgb(255 255 255 / calc(var(--clg-refined-rim) * .75)),
+        inset 0 -.75px 1px rgb(255 255 255 / var(--clg-refined-soft)),
+        var(--clg-refined-row-shadow) !important;
+}
+
+/* Paint the veil inside the native wallpaper, not above foreground content.
+   #bg1 is the verified 1.18 wallpaper; #bg2 is supported only if present.
+   No image/filter/z-index of either native background is changed. */
+body.clg-enhanced.clg-refined-runtime::before {
+    content: none !important;
+    display: none !important;
+}
+body.clg-enhanced.clg-refined-runtime :is(#bg1, #bg2) > .clg-wallpaper-veil {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    border: 0;
+    border-radius: inherit;
+    background: var(--clg-veil-color, transparent);
+    opacity: clamp(0, var(--clg-veil-opacity, 0), .8);
+    box-shadow: none;
+    filter: none;
+    transition: none;
+}
+/* Opt in only after the controller detects the old Clear-only pseudo veil.
+   Unrelated background pseudo-elements are never removed unconditionally. */
+body.clg-enhanced.clg-refined-runtime.clg-legacy-bg-veil :is(#bg1, #bg2)[data-clg-legacy-veil]::after {
+    content: none !important;
+    display: none !important;
+}
+
+
+/* MODULE: runtime-controls.css */
+/* Runtime notices and the explicit save/discard decision. */
+#clg-menu:not([open]) { display: none !important; }
+#clg-unsaved-dialog {
+    width: min(330px, calc(100vw - 48px));
+    max-width: none;
+    padding: 22px 16px 16px;
+    margin: auto;
+    border: .5px solid var(--SmartThemeBorderColor, rgb(255 255 255 / .22));
+    border-radius: 28px;
+    color: var(--SmartThemeBodyColor, #f5f5f7);
+    background:
+        linear-gradient(140deg, rgb(255 255 255 / .07), transparent 45%, rgb(255 255 255 / .025)),
+        linear-gradient(var(--SmartThemeBlurTintColor, rgb(30 32 38 / .20)), var(--SmartThemeBlurTintColor, rgb(30 32 38 / .20))),
+        var(--clg-surface-floor, transparent);
+    -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength, 24px)) saturate(140%);
+    backdrop-filter: blur(var(--SmartThemeBlurStrength, 24px)) saturate(140%);
+    box-shadow: var(--clg-refined-shadow, 0 16px 48px rgb(0 0 0 / .28), inset 0 1px 0 rgb(255 255 255 / .16));
+    text-align: center;
+}
+#clg-unsaved-dialog:not([open]) { display: none !important; }
+#clg-unsaved-dialog::backdrop { background: rgb(0 0 0 / .12); }
+#clg-unsaved-dialog h2 { margin: 0 0 8px; font-size: 19px; font-weight: 600; }
+#clg-unsaved-dialog p { margin: 0 0 20px; font-size: 14px; opacity: .8; }
+#clg-unsaved-dialog button {
+    display: block;
+    width: 100%;
+    min-height: 48px;
+    margin: 8px 0 0;
+    padding: 12px;
+    border: .5px solid var(--SmartThemeBorderColor, rgb(255 255 255 / .15));
+    border-radius: 16px;
+    color: inherit;
+    background: rgb(255 255 255 / .07);
+    font: inherit;
+    font-size: 16px;
+}
+#clg-unsaved-dialog button[data-clg-choice="save"] { font-weight: 600; }
+#clg-unsaved-dialog button:focus-visible {
+    outline: 1.5px solid var(--clg-icon-color, currentColor);
+    outline-offset: -4px;
+}
+#clg-notice {
+    position: fixed;
+    left: 50%;
+    top: calc(var(--clg-viewport-top, 0px) + env(safe-area-inset-top, 0px) + 70px);
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: min(460px, calc(100vw - 32px));
+    padding: 12px 16px;
+    border: .5px solid rgb(255 255 255 / .22);
+    border-radius: 18px;
+    background: rgb(30 32 38 / .95);
+    color: #f5f5f7;
+    font-size: 14px;
+    line-height: 1.5;
+    box-shadow: 0 8px 28px rgb(0 0 0 / .2);
+    z-index: 50000;
+    pointer-events: none;
+    overflow-wrap: anywhere;
+}
+#clg-notice[hidden] { display: none !important; }
+#clg-extension-settings.clg-extension-entry { padding: 12px 0; }
+#clg-runtime-status { font-size: 13px; line-height: 1.4; opacity: .8; }
+#clg-refresh-after-rename {
+    margin: 8px 0 0;
+    min-height: 40px;
+    padding: 8px 14px;
+    color: inherit;
+    border: .5px solid var(--SmartThemeBorderColor);
+    border-radius: 14px;
+    background: var(--clg-control-fill, rgb(255 255 255 / .06));
+    font: inherit;
+    font-size: 14px;
+}
+#clg-refresh-after-rename[hidden] { display: none !important; }
+body.clg-enhanced.clg-refined-runtime #bg-header-fixed .clg-panel-toolbar { flex-basis: 100%; }
+/* Only the empty-input hint is hidden; entered text and accessible naming remain. */
+body.clg-enhanced #send_textarea::placeholder {
+    color: transparent !important;
+    opacity: 0 !important;
+}
+
+
+/* MODULE: motion.css */
+/* Clear 2.0 · motion is scoped to owned UI, never to a whole theme or document. */
+body.clg-navigation .drawer-content[data-clg-drawer-handoff] {
+    transition: none !important;
+    animation: none !important;
+}
+#clg-menu[data-clg-returning] > [data-clg-return-page="menu"] {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+[data-clg-return-page="child"]::backdrop {
+    background: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    pointer-events: none;
+}
+body.clg-navigation #clg-menu[data-clg-returning="native"]::backdrop {
+    animation: clg-return-backdrop 280ms cubic-bezier(.22,1,.36,1) both;
+}
+@keyframes clg-return-backdrop {
+    from { background-color: transparent; }
+    to { background-color: rgb(0 0 0 / .09); }
+}
+[data-clg-motion-scope] { --clg-motion-factor: 1; }
+:is(#clg-menu, #clg-appearance-dialog, #clg-unsaved-dialog, #clg-toolbar)[data-clg-motion-scope] {
+    --clg-press-fill: rgb(128 128 128 / .13);
+    -webkit-tap-highlight-color: transparent;
+}
+@supports (background: color-mix(in srgb, white 10%, transparent)) {
+    :is(#clg-menu, #clg-appearance-dialog, #clg-unsaved-dialog, #clg-toolbar)[data-clg-motion-scope] {
+        --clg-press-fill: color-mix(in srgb, var(--clg-icon-color, currentColor) 10%, transparent);
+    }
+}
+/* The older companion reset disables all transitions with !important. These
+   overrides apply only to Clear controls; native chat/theme motion is unchanged. */
+:is(#clg-menu, #clg-appearance-dialog, #clg-unsaved-dialog, #clg-toolbar)[data-clg-motion="full"]
+    :is(.clg-menu-item, .clr-link-row, .clr-nav-action, .clr-profiles button, .clr-icon-choice,
+        .clr-wallpaper-choice, .clr-reset, .clr-wallpaper-retry, .clr-preview-card > summary,
+        .clg-menu-done, .clg-icon-button, [data-clg-choice], .clr-confirm-sheet button) {
+    transition: background-color calc(150ms * var(--clg-motion-factor, 1)) ease-out, opacity calc(150ms * var(--clg-motion-factor, 1)) ease-out, transform calc(150ms * var(--clg-motion-factor, 1)) cubic-bezier(.22,1,.36,1) !important;
+}
+:is(#clg-menu, #clg-appearance-dialog, #clg-unsaved-dialog, #clg-toolbar)[data-clg-motion-scope]
+    :is(.clg-menu-item, .clr-link-row, .clr-nav-action, .clr-profiles button, .clr-icon-choice,
+        .clr-wallpaper-choice, .clr-reset, .clr-wallpaper-retry, .clr-preview-card > summary,
+        .clg-menu-done, .clg-icon-button, [data-clg-choice], .clr-confirm-sheet button):is(.clg-pressed, :active):not(:disabled) {
+    background-color: var(--clg-press-fill) !important;
+    transition-duration: calc(65ms * var(--clg-motion-factor, 1)) !important;
+}
+:is(#clg-menu, #clg-appearance-dialog, #clg-unsaved-dialog, #clg-toolbar)[data-clg-motion="full"]
+    :is(.clr-nav-action, .clg-menu-done, .clg-icon-button, .clr-icon-choice, [data-clg-choice]):is(.clg-pressed, :active):not(:disabled) {
+    transform: scale(.975);
+}
+/* Pointer/touch presses use the whole row. Keyboard focus remains discoverable. */
+:is(#clg-menu, #clg-appearance-dialog, #clg-unsaved-dialog, #clg-toolbar)[data-clg-input="pointer"]
+    :is(button, summary, select, input[type="range"], input[role="switch"]):focus {
+    outline: none !important;
+}
+:is(#clg-menu, #clg-appearance-dialog, #clg-unsaved-dialog, #clg-toolbar)[data-clg-motion-scope]
+    :is(button, summary, select, input):focus-visible {
+    outline: 1.5px solid var(--clg-icon-color, currentColor);
+    outline-offset: -3px;
+}
+#clg-appearance-dialog.clg-refined[data-clg-input="pointer"] .clr-color-hero:focus-within { outline: none; }
+[data-clg-motion="full"] .clg-panel-toolbar .clg-icon-button { transition: background-color calc(150ms * var(--clg-motion-factor, 1)) ease-out, transform calc(150ms * var(--clg-motion-factor, 1)) cubic-bezier(.22,1,.36,1) !important; }
+[data-clg-motion-scope] .clg-panel-toolbar .clg-icon-button:is(.clg-pressed, :active) { background-color: rgb(128 128 128 / .13); }
+[data-clg-input="pointer"] .clg-panel-toolbar .clg-icon-button:focus { outline: none !important; }
+#clg-appearance-dialog.clg-refined[data-clg-motion="full"] .clr-page h2 {
+    transform: translateY(calc(var(--clr-title-progress, 0) * -4px)) scale(calc(1 - var(--clr-title-progress, 0) * .035));
+}
+#clg-appearance-dialog.clg-refined[data-clg-motion="full"] .clr-preview-chevron {
+    transition: transform calc(230ms * var(--clg-motion-factor, 1)) cubic-bezier(.22,1,.36,1) !important;
+}
+#clg-appearance-dialog.clg-refined .clr-preview-card[data-clg-details-target="false"] .clr-preview-chevron { transform: rotate(0deg); }
+#clg-appearance-dialog.clg-refined .clr-preview-card[data-clg-details-target="true"] .clr-preview-chevron { transform: rotate(90deg); }
+#clg-appearance-dialog.clg-refined[data-clg-motion="full"] input.clr-switch {
+    transition: background-color calc(200ms * var(--clg-motion-factor, 1)) ease-out, border-color calc(200ms * var(--clg-motion-factor, 1)) ease-out !important;
+}
+#clg-appearance-dialog.clg-refined[data-clg-motion="full"] input.clr-switch::after {
+    transition: transform calc(230ms * var(--clg-motion-factor, 1)) cubic-bezier(.22,1,.36,1) !important;
+}
+#clg-appearance-dialog.clg-refined input[type="range"] {
+    touch-action: pan-y;
+    cursor: pointer;
+}
+#clg-appearance-dialog.clg-refined input[type="range"]::-webkit-slider-runnable-track {
+    background: linear-gradient(90deg, var(--clg-icon-color, currentColor) var(--clg-range-progress, 0%), rgb(128 128 128 / .25) var(--clg-range-progress, 0%));
+}
+#clg-appearance-dialog.clg-refined input[type="range"]::-moz-range-track {
+    background: linear-gradient(90deg, var(--clg-icon-color, currentColor) var(--clg-range-progress, 0%), rgb(128 128 128 / .25) var(--clg-range-progress, 0%));
+}
+#clg-appearance-dialog.clg-refined[data-clg-motion="full"] input[type="range"]::-webkit-slider-thumb {
+    transition: transform calc(120ms * var(--clg-motion-factor, 1)) cubic-bezier(.22,1,.36,1), box-shadow calc(120ms * var(--clg-motion-factor, 1)) ease-out !important;
+}
+#clg-appearance-dialog.clg-refined[data-clg-motion="full"] input[type="range"]::-moz-range-thumb {
+    transition: transform calc(120ms * var(--clg-motion-factor, 1)) cubic-bezier(.22,1,.36,1), box-shadow calc(120ms * var(--clg-motion-factor, 1)) ease-out !important;
+}
+#clg-appearance-dialog.clg-refined[data-clg-motion="full"] input[type="range"]:is(.clg-pressed, :active)::-webkit-slider-thumb {
+    transform: scale(1.08);
+    box-shadow: 0 3px 8px rgb(0 0 0 / .2), inset 0 1px 0 rgb(255 255 255 / .5);
+}
+#clg-appearance-dialog.clg-refined[data-clg-motion="full"] input[type="range"]:is(.clg-pressed, :active)::-moz-range-thumb {
+    transform: scale(1.08);
+    box-shadow: 0 3px 8px rgb(0 0 0 / .2), inset 0 1px 0 rgb(255 255 255 / .5);
+}
+/* The controller finishes current intents when the OS setting changes. CSS
+   also suppresses local feedback transitions immediately, even before JS runs. */
+[data-clg-motion="reduced"] { --clg-motion-factor: 0; }
+:is(#clg-menu, #clg-appearance-dialog, #clg-unsaved-dialog, #clg-toolbar)[data-clg-motion="reduced"] *,
+:is(#clg-menu, #clg-appearance-dialog, #clg-unsaved-dialog, #clg-toolbar)[data-clg-motion="reduced"] *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+}
+@media (prefers-reduced-motion: reduce) {
+    [data-clg-motion-scope] { --clg-motion-factor: 0; }
+    :is(#clg-menu, #clg-appearance-dialog, #clg-unsaved-dialog, #clg-toolbar)[data-clg-motion-scope] *,
+    :is(#clg-menu, #clg-appearance-dialog, #clg-unsaved-dialog, #clg-toolbar)[data-clg-motion-scope] *::after {
+        transition-duration: 0ms !important;
+        animation-duration: 0ms !important;
+    }
+    [data-clg-motion-scope] .clg-panel-toolbar .clg-icon-button { transition-duration: 0ms !important; }
+}
+
+
+/* MODULE: native-controls.css */
+/* Clear 2 · native message editing and deletion.
+   These are the verified SillyTavern message-template controls. Native code
+   retains display, selection ranges, textarea sizing and every click handler.
+   Normal reading rows remain flat; only .selected receives a highlight. */
+
+body.clg-enhanced.clg-refined-runtime #chat .mes:has(.edit_textarea) .ch_name {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+}
+body.clg-enhanced.clg-refined-runtime #chat .mes_edit_buttons {
+    flex: 0 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    max-width: 100%;
+    padding: 3px 0 5px;
+    margin-inline-start: auto;
+    filter: none;
+    transition: none;
+}
+body.clg-enhanced.clg-refined-runtime #chat .mes_reasoning_actions {
+    gap: 6px;
+    flex-wrap: wrap;
+}
+body.clg-enhanced.clg-refined-runtime #chat .mes_edit_buttons > .menu_button,
+body.clg-enhanced.clg-refined-runtime #chat .mes_reasoning_actions > .edit_button {
+    box-sizing: border-box;
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+    margin: 0;
+    border: .5px solid var(--clg-hairline);
+    border-radius: 13px;
+    color: var(--clg-icon-color);
+    background: var(--clg-glass-light), var(--clg-control-fill);
+    box-shadow: var(--clg-refined-small-shadow);
+    backdrop-filter: blur(var(--SmartThemeBlurStrength)) saturate(135%);
+    -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength)) saturate(135%);
+    font-size: 15px;
+    line-height: 1;
+    opacity: 1;
+    filter: none;
+    text-shadow: none;
+    transition: none;
+    touch-action: manipulation;
+}
+body.clg-enhanced.clg-refined-runtime #chat :is(.mes_edit_buttons > .menu_button, .mes_reasoning_actions > .edit_button):is(.disabled, [disabled], [aria-disabled="true"]) {
+    opacity: .4;
+}
+
+/* No fixed height, min-height, max-height or field-sizing override: the native
+   editor continues to grow and scroll according to its own settings. */
+body.clg-enhanced.clg-refined-runtime #chat :is(.edit_textarea, .reasoning_edit_textarea) {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 12px 14px;
+    margin: 0;
+    border: .5px solid var(--clg-hairline);
+    border-radius: 18px;
+    color: var(--SmartThemeBodyColor);
+    background: var(--clg-glass-light), var(--SmartThemeBlurTintColor);
+    box-shadow: var(--clg-refined-small-shadow);
+    backdrop-filter: blur(var(--SmartThemeBlurStrength)) saturate(135%);
+    -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength)) saturate(135%);
+    font-family: var(--mainFontFamily);
+    font-size: max(16px, var(--clg-body-size));
+    line-height: var(--clg-line-height);
+    text-shadow: none;
+    transition: none;
+}
+body.clg-enhanced.clg-refined-runtime #chat :is(.edit_textarea, .reasoning_edit_textarea):focus {
+    outline: none;
+    border-color: color-mix(in srgb, var(--clg-icon-color) 38%, transparent);
+}
+
+/* The selected range is assigned by native .mes.selected, including messages
+   below the first selected one. A pointer-free inset layer leaves text, floor
+   numbers and the native checkbox clickable without moving a reading row. */
+body.clg-enhanced.clg-refined-runtime #chat .mes.selected {
+    isolation: isolate;
+    background: transparent;
+    border-radius: 0;
+    box-shadow: none;
+    outline: none;
+}
+body.clg-enhanced.clg-refined-runtime #chat .mes.selected::before {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * min(6px, var(--clg-message-gap, 20px) / 3)) 6px;
+    z-index: -1;
+    pointer-events: none;
+    border: .5px solid color-mix(in srgb, var(--clg-icon-color) 25%, transparent);
+    border-radius: 20px;
+    background: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent);
+    box-shadow: var(--clg-refined-small-shadow);
+}
+body.clg-enhanced.clg-refined-runtime #chat input.del_checkbox {
+    box-sizing: border-box;
+    width: 22px;
+    height: 22px;
+    min-width: 22px;
+    margin: 1px 10px 0 0;
+    border: 1px solid color-mix(in srgb, var(--clg-icon-color) 38%, transparent);
+    border-radius: 7px;
+    color: var(--clg-icon-color);
+    background: var(--clg-control-fill);
+    box-shadow: var(--clg-refined-small-shadow);
+    outline: none;
+    opacity: 1;
+    filter: none;
+    transform: none;
+    transition: none;
+}
+body.clg-enhanced.clg-refined-runtime #chat input.del_checkbox:checked {
+    background: color-mix(in srgb, var(--SmartThemeBodyColor) 20%, transparent);
+    border-color: color-mix(in srgb, var(--clg-icon-color) 55%, transparent);
+}
+body.clg-enhanced.clg-refined-runtime #chat input.del_checkbox::before {
+    width: 11px;
+    height: 11px;
+    box-shadow: inset 1em 1em currentColor;
+    transition: none;
+}
+/* In Clear's floor-number grid the selector uses the existing left gutter.
+   With floor numbers hidden it has its own row, never covering the name. */
+body.clg-enhanced.clg-refined-runtime.hideChatAvatars.no-timer.no-tokenCount #chat .mes:not(.smallSysMes) > input.del_checkbox {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+    align-self: start;
+    margin: 2px 0 4px;
+}
+
+body.clg-enhanced.clg-refined-runtime #dialogue_del_mes {
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0 auto;
+    padding: 6px;
+    border: .5px solid var(--clg-hairline);
+    border-radius: 26px;
+    color: var(--SmartThemeBodyColor);
+    background: var(--clg-glass-light), var(--SmartThemeBlurTintColor);
+    box-shadow: var(--clg-refined-shadow);
+    backdrop-filter: blur(var(--SmartThemeBlurStrength)) saturate(135%);
+    -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength)) saturate(135%);
+}
+body.clg-enhanced.clg-refined-runtime #dialogue_del_mes > :is(#dialogue_del_mes_ok, #dialogue_del_mes_cancel) {
+    box-sizing: border-box;
+    width: calc(50% - 12px);
+    min-width: 0;
+    min-height: 44px;
+    margin: 4px;
+    padding: 10px 8px;
+    border: .5px solid var(--clg-hairline);
+    border-radius: 17px;
+    color: var(--SmartThemeBodyColor);
+    background: var(--clg-control-fill);
+    box-shadow: var(--clg-refined-small-shadow);
+    font-family: var(--mainFontFamily);
+    font-size: 16px;
+    line-height: 22px;
+    text-shadow: none;
+    vertical-align: middle;
+    filter: none;
+    transition: none;
+    touch-action: manipulation;
+}
+body.clg-enhanced.clg-refined-runtime #dialogue_del_mes > #dialogue_del_mes_ok {
+    background: var(--clg-control-hover);
+    font-weight: 600;
+}
+
+body.clg-enhanced.clg-refined-runtime #chat :is(.mes_edit_buttons > .menu_button, .mes_reasoning_actions > .edit_button, input.del_checkbox):focus-visible,
+body.clg-enhanced.clg-refined-runtime #dialogue_del_mes > .menu_button:focus-visible {
+    outline: 2px solid var(--clg-icon-color);
+    outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+    body.clg-enhanced.clg-refined-runtime #chat :is(.mes_edit_buttons > .menu_button, .mes_reasoning_actions > .edit_button):not(.disabled):not([disabled]):hover,
+    body.clg-enhanced.clg-refined-runtime #dialogue_del_mes > .menu_button:not(.disabled):not([disabled]):hover {
+        background: var(--clg-control-hover);
+    }
+}
+body.clg-enhanced.clg-refined-runtime #chat :is(.mes_edit_buttons > .menu_button, .mes_reasoning_actions > .edit_button):not(.disabled):not([disabled]):active,
+body.clg-enhanced.clg-refined-runtime #dialogue_del_mes > .menu_button:not(.disabled):not([disabled]):active {
+    background: var(--clg-control-hover);
+    box-shadow: inset 0 1px 3px color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent);
+}
+body.clg-enhanced.clg-refined-runtime.clg-motion-enabled #chat :is(.mes_edit_buttons > .menu_button, .mes_reasoning_actions > .edit_button, .edit_textarea, .reasoning_edit_textarea, input.del_checkbox),
+body.clg-enhanced.clg-refined-runtime.clg-motion-enabled #dialogue_del_mes > .menu_button {
+    transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+body.clg-enhanced.clg-refined-runtime.clg-motion-enabled #chat input.del_checkbox::before {
+    transition: transform 120ms ease;
+}
+body.clg-enhanced.clg-refined-runtime.clg-motion-reduced #chat :is(.mes_edit_buttons, .mes_edit_buttons > .menu_button, .mes_reasoning_actions > .edit_button, .edit_textarea, .reasoning_edit_textarea, input.del_checkbox),
+body.clg-enhanced.clg-refined-runtime.clg-motion-reduced #chat input.del_checkbox::before,
+body.clg-enhanced.clg-refined-runtime.clg-motion-reduced #dialogue_del_mes > .menu_button {
+    transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+    body.clg-enhanced.clg-refined-runtime #chat :is(.mes_edit_buttons, .mes_edit_buttons > .menu_button, .mes_reasoning_actions > .edit_button, .edit_textarea, .reasoning_edit_textarea, input.del_checkbox),
+    body.clg-enhanced.clg-refined-runtime #chat input.del_checkbox::before,
+    body.clg-enhanced.clg-refined-runtime #dialogue_del_mes > .menu_button {
+        transition: none !important;
+    }
+}
+
+#clg-appearance-dialog.clg-refined .clr-sheet-handle {
+    visibility: hidden !important;
+}
