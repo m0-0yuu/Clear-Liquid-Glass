@@ -808,6 +808,8 @@ body.clg-enhanced .drawer-content input[type="range"]::-moz-range-thumb {
     overflow-wrap: anywhere;
     font-family: inherit;
 }
+#clg-appearance-dialog.clg-refined .clr-sample:has(+ .clr-sample) { padding-bottom: 0; }
+#clg-appearance-dialog.clg-refined .clr-sample + .clr-sample { padding-top: 0; margin-top: var(--clr-preview-message-gap, 20px); }
 #clg-appearance-dialog.clg-refined .clr-sample-meta { display: contents; }
 #clg-appearance-dialog.clg-refined .clr-sample-floor { grid-column: 1; grid-row: 1; font-variant-numeric: tabular-nums; align-self: baseline; }
 #clg-appearance-dialog.clg-refined .clr-sample-name { grid-column: 2; grid-row: 1; align-self: baseline; }

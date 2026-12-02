@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 2.1.1 · integrated appearance and manual-save runtime.
+/* Clear Liquid Glass 2.1.2 · integrated appearance and manual-save runtime.
  * Build: 2026-12-01. Existing A/B theme JSON are retained.
  */
 /* MODULE: platform-controller.js */
@@ -325,6 +325,7 @@ const CLG_NAV_PATHS = {
     grid: '<rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="15" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="15" width="6" height="6" rx="1.5"/><rect x="15" y="15" width="6" height="6" rx="1.5"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
     moon: '<path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/>',
+    refresh: '<path d="M20 5v5h-5M20 10a8 8 0 1 0 0 5"/>',
     sliders: '<path d="M3 6h18M3 12h18M3 18h18"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="9" cy="18" r="2"/>',
     plug: '<path d="M8 3v6m8-6v6M6 9h12v3a6 6 0 0 1-12 0V9Zm6 9v3"/>',
     type: '<path d="M3 6h12M9 6v14m-4 0h8m2-10h7m-3.5 0v10m-2.5 0h5"/>',
@@ -2077,10 +2078,10 @@ const createRefinedUI = (() => {
             return '<button type="button" class="clr-reset" data-clr-reset="' + section + '">' + html(label) + '</button>';
         }
         function preview() {
+            const floor = (number, name, body) => '<div class="clr-sample"><div class="clr-sample-meta"><span class="clr-sample-floor">#' + number + '</span><span class="clr-sample-name">' + name + '</span></div><div class="clr-sample-body clr-preview-body">' + body + '</div></div>';
             return '<details class="clr-preview-card"' + (previewOpen ? ' open' : '') + '><summary><span>排版预览</span><span class="clr-preview-chevron">' + svg('chevron') + '</span></summary>' +
-                '<div class="clr-sample" aria-label="文字与排版实时预览"><div class="clr-sample-meta"><span class="clr-sample-floor">#12</span><span class="clr-sample-name">Character</span></div>' +
-                '<div class="clr-sample-body clr-preview-body"><p>他抬起头，看向窗外。</p><p><q>“Good evening.”</q></p>' +
-                '<p><em>原文斜体</em>、<strong>原文加粗</strong>与<u>下划线</u>。</p></div></div></details>';
+                floor(12, 'Character', '<p>正文，<q>“引号内文字”</q></p><p><strong>原文加粗</strong></p>') +
+                floor(13, 'User', '<p><em>原文斜体</em>，<u>下划线文字</u></p>') + '</details>';
         }
         function typeSummary(key) {
             const t = profile().types[key] || {};
@@ -2414,38 +2415,39 @@ const createRefinedUI = (() => {
         function updatePreview() {
             const p = profile();
             const t = p.typography;
-            const sample = dialog.querySelector('.clr-sample');
-            if (!sample) return;
-            sample.style.setProperty('--clr-preview-body-size', t.bodySize + 'px');
-            sample.style.setProperty('--clr-preview-weight', t.bodyWeight);
-            sample.style.setProperty('--clr-preview-line', t.lineHeight);
-            sample.style.setProperty('--clr-preview-paragraph', t.paragraphGap + 'px');
-            sample.style.setProperty('--clr-preview-letter', t.letterSpacing + 'px');
-            sample.style.setProperty('--clr-preview-padding', t.sidePadding + 'px');
-            sample.style.setProperty('--clr-preview-name-gap', t.nameFloorGap + 'px');
-            sample.style.setProperty('--clr-preview-floor-size', t.floorSize + 'px');
-            sample.classList.toggle('clr-no-floors', !p.floors);
-            sample.style.color = colorRgba(p.palette.main, p.palette.mainOpacity ?? 1);
-            sample.querySelector('.clr-sample-floor').style.cssText = 'font-size:' + t.floorSize + 'px;font-weight:' + t.floorWeight + ';color:' + hex(p.palette.floor);
-            sample.querySelector('.clr-sample-name').style.cssText = 'font-size:' + t.nameSize + 'px;font-weight:' + t.nameWeight + ';color:' + hex(p.palette.name);
-            const body = sample.querySelector('.clr-sample-body');
-            body.style.gridColumn = t.textStart === 'edge' || !p.floors ? '1 / -1' : '2';
-            body.style.textAlign = t.textAlign === 'justify' ? 'justify' : 'left';
-            body.style.textShadow = CLGAppearanceCodec.shadowValue(p);
-            for (const [key, selector] of Object.entries({ quote: 'q', em: 'em', strong: 'strong', underline: 'u' })) {
-                const node = sample.querySelector(selector);
-                if (!node) continue;
-                const style = p.types[key] || {};
-                node.style.fontSize = style.size == null ? '' : (style.size === 'body' ? t.bodySize : style.size) + 'px';
-                node.style.fontWeight = style.weight == null ? '' : style.weight === 'body' ? String(t.bodyWeight) : String(style.weight);
-                if (key !== 'strong') {
-                    const colorKey = key === 'em' ? 'em' : key;
-                    node.style.color = colorRgba(p.palette[colorKey], p.palette[colorKey + 'Opacity'] ?? 1);
+            for (const sample of liveAll('.clr-sample')) {
+                sample.style.setProperty('--clr-preview-message-gap', t.messageGap + 'px');
+                sample.style.setProperty('--clr-preview-body-size', t.bodySize + 'px');
+                sample.style.setProperty('--clr-preview-weight', t.bodyWeight);
+                sample.style.setProperty('--clr-preview-line', t.lineHeight);
+                sample.style.setProperty('--clr-preview-paragraph', t.paragraphGap + 'px');
+                sample.style.setProperty('--clr-preview-letter', t.letterSpacing + 'px');
+                sample.style.setProperty('--clr-preview-padding', t.sidePadding + 'px');
+                sample.style.setProperty('--clr-preview-name-gap', t.nameFloorGap + 'px');
+                sample.style.setProperty('--clr-preview-floor-size', t.floorSize + 'px');
+                sample.classList.toggle('clr-no-floors', !p.floors);
+                sample.style.color = colorRgba(p.palette.main, p.palette.mainOpacity ?? 1);
+                sample.querySelector('.clr-sample-floor').style.cssText = 'font-size:' + t.floorSize + 'px;font-weight:' + t.floorWeight + ';color:' + hex(p.palette.floor);
+                sample.querySelector('.clr-sample-name').style.cssText = 'font-size:' + t.nameSize + 'px;font-weight:' + t.nameWeight + ';color:' + hex(p.palette.name);
+                const body = sample.querySelector('.clr-sample-body');
+                body.style.gridColumn = t.textStart === 'edge' || !p.floors ? '1 / -1' : '2';
+                body.style.textAlign = t.textAlign === 'justify' ? 'justify' : 'left';
+                body.style.textShadow = CLGAppearanceCodec.shadowValue(p);
+                for (const [key, selector] of Object.entries({ quote: 'q', em: 'em', strong: 'strong', underline: 'u' })) {
+                    const node = sample.querySelector(selector);
+                    if (!node) continue;
+                    const style = p.types[key] || {};
+                    node.style.fontSize = style.size == null ? '' : (style.size === 'body' ? t.bodySize : style.size) + 'px';
+                    node.style.fontWeight = style.weight == null ? '' : style.weight === 'body' ? String(t.bodyWeight) : String(style.weight);
+                    if (key !== 'strong') {
+                        const colorKey = key === 'em' ? 'em' : key;
+                        node.style.color = colorRgba(p.palette[colorKey], p.palette[colorKey + 'Opacity'] ?? 1);
+                    }
                 }
             }
         }
         function readTypeDefaults() {
-            const sample = dialog.querySelector('.clr-sample-body');
+            const sample = liveAll('.clr-preview-card')[0];
             const view = dialog.ownerDocument?.defaultView || globalThis;
             if (!sample || typeof view.getComputedStyle !== 'function') return null;
             const t = profile().typography;
@@ -3409,7 +3411,7 @@ function createCLGWallpaperController({context, document:doc=globalThis.document
 
 
 /* MODULE: core.js */
-/* Clear Liquid Glass 2.1.1 · integrated runtime. */
+/* Clear Liquid Glass 2.1.2 · integrated runtime. */
 const CLG_KEY = 'clear_liquid_glass';
 const CLG_NATIVE = [
     ['ai-config-button','生成设置','sliders'],
@@ -3576,13 +3578,13 @@ function clgToggleDrawer(panel,toggle) {
         panel.getBoundingClientRect();
     } finally { panel.removeAttribute('data-clg-drawer-handoff'); }
 }
-function clgCloseNative(id,{immediate=false}={}) {
+function clgCloseNative(id,{immediate=false,kind='page'}={}) {
     const drawer=clgId(id),panel=drawer?.querySelector(':scope > .drawer-content');
     if(!panel?.classList.contains('openDrawer')){if(panel)clgMotion.cancel(panel);return Promise.resolve(true);}
     const toggle=drawer.querySelector(':scope > .drawer-toggle');
     const hide=()=>{if(toggle&&panel.classList.contains('openDrawer'))clgToggleDrawer(panel,toggle);};
     if(immediate){clgMotion.cancel(panel);hide();return Promise.resolve(true);}
-    return clgMotion.hide(panel,{kind:'page',hide});
+    return clgMotion.hide(panel,{kind,hide});
 }
 function clgCloseUnpinned(except,options) {
     const tasks=[];
@@ -3608,7 +3610,7 @@ function clgNativePanelTools() {
         back.addEventListener('click',()=>clgShowMenu(id).catch(error=>clgNotice(error.message)));
         close.addEventListener('click',async()=>{
             const intent=++clgNavigationEpoch;
-            await clgCloseNative(id);
+            await clgCloseNative(id,{kind:'sheet'});
             if(intent===clgNavigationEpoch&&clgActive&&!clgViews?.menu.open&&!clgViews?.appearance.open)
                 clgViews?.menuButton.focus({preventScroll:true});
         });
@@ -3772,7 +3774,7 @@ async function clgInitialize({forceEnable=false}={}) {
         clgModel=CLGProfileModel.create({profiles,mode,onPreview:clgRender,onCommit:clgCommitProfiles});
         clgNativeNeedsRefresh=false;
         clgConflict='';clgStatus='';clgCommittedRevision=legacy.refined?.revision;
-        clgViews.status.textContent='Clear Liquid Glass 2.1.1';clgSetEntries(true);
+        clgViews.status.textContent='Clear Liquid Glass 2.1.2';clgSetEntries(true);
         clgAttachNativeListeners();
         if(legacy.enabled===false&&!forceEnable)return;
         clgRenderer=createCLGRenderer({context:clgContext,onExternalChange:clgExternalChange});
@@ -4078,14 +4080,17 @@ function clgMakeUI() {
     const menu=document.createElement('dialog');menu.id='clg-menu';menu.className='clg-ui clg-glass clg-settings-menu';menu.setAttribute('aria-labelledby','clg-menu-title');
     menu.innerHTML='<header class="clg-settings-header"><h2 id="clg-menu-title">设置</h2><button type="button" class="clg-menu-done">完成</button></header><div id="clg-menu-list"><div class="clg-menu-appearance-group"></div><div class="clg-menu-native-group"></div></div>';
     const appearanceButton=clgListRow('clg-appearance-button','外观设置','sliders');
-    menu.querySelector('.clg-menu-appearance-group').append(appearanceButton);
+    const menuReloadButton=clgListRow('clg-refresh-button','刷新酒馆','refresh');
+    menuReloadButton.querySelector('.clg-menu-chevron').remove();
+    menuReloadButton.addEventListener('click',()=>window.location.reload());
+    menu.querySelector('.clg-menu-appearance-group').append(appearanceButton,menuReloadButton);
     for(const[id,label,glyph]of CLG_NATIVE){const row=clgListRow('clg-open-'+id,label,glyph);row.addEventListener('click',()=>clgOpenNative(id).catch(error=>clgNotice(error.message)));menu.querySelector('.clg-menu-native-group').append(row);}
     const appearance=document.createElement('dialog');appearance.id='clg-appearance-dialog';appearance.className='clg-ui clg-glass';
     const prompt=document.createElement('dialog');prompt.id='clg-unsaved-dialog';prompt.className='clg-ui clg-glass';prompt.setAttribute('aria-labelledby','clg-unsaved-title');
     prompt.innerHTML='<h2 id="clg-unsaved-title">保存外观修改？</h2><p>本次修改尚未保存。</p><button type="button" data-clg-choice="save">保存修改</button><button type="button" data-clg-choice="discard">放弃修改</button><button type="button" data-clg-choice="stay">继续编辑</button>';
     const notice=document.createElement('div');notice.id='clg-notice';notice.className='clg-ui';notice.setAttribute('role','status');notice.hidden=true;
     const entry=document.createElement('div');entry.id='clg-extension-settings';entry.className='clg-extension-entry';
-    entry.innerHTML='<b>Clear Liquid Glass 2.1.1</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
+    entry.innerHTML='<b>Clear Liquid Glass 2.1.2</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
     const host=clgId('extensions_settings2')||clgId('extensions_settings')||clgId('rm_extensions_block');
     if(!host)throw new Error('没有找到扩展设置容器。');
     host.append(entry);
