@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 2.1.2 · integrated appearance and manual-save runtime.
+/* Clear Liquid Glass 2.2 · integrated appearance and manual-save runtime.
  * Build: 2026-12-01. Existing A/B theme JSON are retained.
  */
 /* MODULE: platform-controller.js */
@@ -2079,7 +2079,7 @@ const createRefinedUI = (() => {
         }
         function preview() {
             const floor = (number, name, body) => '<div class="clr-sample"><div class="clr-sample-meta"><span class="clr-sample-floor">#' + number + '</span><span class="clr-sample-name">' + name + '</span></div><div class="clr-sample-body clr-preview-body">' + body + '</div></div>';
-            return '<details class="clr-preview-card"' + (previewOpen ? ' open' : '') + '><summary><span>排版预览</span><span class="clr-preview-chevron">' + svg('chevron') + '</span></summary>' +
+            return '<details class="clr-preview-card"' + (previewOpen ? ' open' : '') + '><summary><span>预览</span><span class="clr-preview-chevron">' + svg('chevron') + '</span></summary>' +
                 floor(12, 'Character', '<p>正文，<q>“引号内文字”</q></p><p><strong>原文加粗</strong></p>') +
                 floor(13, 'User', '<p><em>原文斜体</em>，<u>下划线文字</u></p>') + '</details>';
         }
@@ -2416,6 +2416,7 @@ const createRefinedUI = (() => {
             const p = profile();
             const t = p.typography;
             for (const sample of liveAll('.clr-sample')) {
+                sample.style.setProperty('--clr-preview-name-size', t.nameSize + 'px');
                 sample.style.setProperty('--clr-preview-message-gap', t.messageGap + 'px');
                 sample.style.setProperty('--clr-preview-body-size', t.bodySize + 'px');
                 sample.style.setProperty('--clr-preview-weight', t.bodyWeight);
@@ -3411,7 +3412,7 @@ function createCLGWallpaperController({context, document:doc=globalThis.document
 
 
 /* MODULE: core.js */
-/* Clear Liquid Glass 2.1.2 · integrated runtime. */
+/* Clear Liquid Glass 2.2 · integrated runtime. */
 const CLG_KEY = 'clear_liquid_glass';
 const CLG_NATIVE = [
     ['ai-config-button','生成设置','sliders'],
@@ -3774,7 +3775,7 @@ async function clgInitialize({forceEnable=false}={}) {
         clgModel=CLGProfileModel.create({profiles,mode,onPreview:clgRender,onCommit:clgCommitProfiles});
         clgNativeNeedsRefresh=false;
         clgConflict='';clgStatus='';clgCommittedRevision=legacy.refined?.revision;
-        clgViews.status.textContent='Clear Liquid Glass 2.1.2';clgSetEntries(true);
+        clgViews.status.textContent='Clear Liquid Glass 2.2';clgSetEntries(true);
         clgAttachNativeListeners();
         if(legacy.enabled===false&&!forceEnable)return;
         clgRenderer=createCLGRenderer({context:clgContext,onExternalChange:clgExternalChange});
@@ -4046,7 +4047,7 @@ async function clgExitSettings() {
     if(!clgActive)return;
     clgRequestedView='closed';
     const intent=++clgNavigationEpoch;
-    await Promise.all([clgCloseSheet(clgViews.appearance,{kind:clgViews.appearanceEntryKind}),clgCloseMenu()]);
+    await Promise.all([clgCloseSheet(clgViews.appearance,{kind:'sheet'}),clgCloseMenu()]);
     if(intent!==clgNavigationEpoch||!clgActive)return;
     (clgReturnFocus?.isConnected&&!clgReturnFocus.closest('dialog:not([open]), [hidden], [inert]')&&!clgViews.appearance.contains(clgReturnFocus)?clgReturnFocus:clgViews.menuButton)?.focus({preventScroll:true});
 }
@@ -4082,7 +4083,22 @@ function clgMakeUI() {
     const appearanceButton=clgListRow('clg-appearance-button','外观设置','sliders');
     const menuReloadButton=clgListRow('clg-refresh-button','刷新酒馆','refresh');
     menuReloadButton.querySelector('.clg-menu-chevron').remove();
-    menuReloadButton.addEventListener('click',()=>window.location.reload());
+    menuReloadButton.addEventListener('click',()=>{
+        const confirm=document.createElement('dialog');
+        confirm.id='clg-refresh-dialog';
+        confirm.className='clg-ui clg-glass';
+        confirm.setAttribute('aria-labelledby','clg-refresh-title');
+        confirm.innerHTML='<h2 id="clg-refresh-title">刷新酒馆？</h2><p>页面将重新加载。</p><button type="button" autofocus>取消</button> <button type="button" data-reload>刷新</button>';
+        menu.append(confirm);
+        confirm.addEventListener('close',()=>confirm.remove(),{once:true});
+        confirm.addEventListener('click',event=>{
+            event.stopPropagation();
+            if(event.target.closest('[data-reload]'))window.location.reload();
+            else if(event.target.closest('button')||clgBackdrop(event,confirm))confirm.close();
+        });
+        confirm.addEventListener('cancel',event=>event.stopPropagation());
+        confirm.showModal();
+    });
     menu.querySelector('.clg-menu-appearance-group').append(appearanceButton,menuReloadButton);
     for(const[id,label,glyph]of CLG_NATIVE){const row=clgListRow('clg-open-'+id,label,glyph);row.addEventListener('click',()=>clgOpenNative(id).catch(error=>clgNotice(error.message)));menu.querySelector('.clg-menu-native-group').append(row);}
     const appearance=document.createElement('dialog');appearance.id='clg-appearance-dialog';appearance.className='clg-ui clg-glass';
@@ -4090,7 +4106,7 @@ function clgMakeUI() {
     prompt.innerHTML='<h2 id="clg-unsaved-title">保存外观修改？</h2><p>本次修改尚未保存。</p><button type="button" data-clg-choice="save">保存修改</button><button type="button" data-clg-choice="discard">放弃修改</button><button type="button" data-clg-choice="stay">继续编辑</button>';
     const notice=document.createElement('div');notice.id='clg-notice';notice.className='clg-ui';notice.setAttribute('role','status');notice.hidden=true;
     const entry=document.createElement('div');entry.id='clg-extension-settings';entry.className='clg-extension-entry';
-    entry.innerHTML='<b>Clear Liquid Glass 2.1.2</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
+    entry.innerHTML='<b>Clear Liquid Glass 2.2</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
     const host=clgId('extensions_settings2')||clgId('extensions_settings')||clgId('rm_extensions_block');
     if(!host)throw new Error('没有找到扩展设置容器。');
     host.append(entry);
@@ -4134,6 +4150,23 @@ function clgMakeUI() {
         sheet.addEventListener('click',event=>{if(clgBackdrop(event,sheet))clgExitSettings();});
         for(const name of ['mousedown','touchstart'])sheet.addEventListener(name,event=>event.stopPropagation());
     }
+    function nativeOutside(event) {
+        if(!clgActive||!clgEnabled||!clgRequestedView.startsWith('native:'))return;
+        const target=event.target;
+        if(!(target instanceof Element)||document.querySelector('dialog[open]')||
+            target.closest('.drawer-content,.drawer-toggle,.clg-ui,button,a,input,textarea,select,[role="dialog"],[role="button"],.popup,.ui-widget,.select2-container,.select2-dropdown,.popper'))return;
+        const id=clgRequestedView.slice(7);
+        const panel=clgId(id)?.querySelector(':scope > .drawer-content.openDrawer:not(.pinnedOpen)');
+        if(!panel)return;
+        event.stopImmediatePropagation();
+        if(event.type==='click'){
+            event.preventDefault();
+            clgRequestedView='closed';
+            clgCloseNative(id,{kind:'sheet'});
+        }
+    }
+    for(const type of ['pointerdown','mousedown','touchstart','touchend','mouseup','click'])
+        window.addEventListener(type,nativeOutside,true);
     for(const name of ['mousedown','touchstart'])toolbar.addEventListener(name,event=>event.stopPropagation());
     prompt.addEventListener('cancel',event=>{event.preventDefault();clgSettlePrompt('stay');});
     prompt.addEventListener('click',event=>{const choice=event.target.closest('[data-clg-choice]');if(choice)clgSettlePrompt(choice.dataset.clgChoice);});

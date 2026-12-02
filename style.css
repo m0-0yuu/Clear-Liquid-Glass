@@ -801,12 +801,12 @@ body.clg-enhanced .drawer-content input[type="range"]::-moz-range-thumb {
 #clg-appearance-dialog.clg-refined .clr-preview-card[open] .clr-preview-chevron { transform: rotate(90deg); }
 #clg-appearance-dialog.clg-refined .clr-sample {
     display: grid;
-    grid-template-columns: minmax(calc(var(--clr-preview-floor-size, 13px) * 2.4), max-content) minmax(0, 1fr);
+    grid-template-columns: minmax(calc(var(--clr-preview-floor-size, 13px) * 3.4), max-content) minmax(0, 1fr);
     column-gap: var(--clr-preview-name-gap, 10px);
     row-gap: 8px;
     padding: 7px var(--clr-preview-padding, 12px) 16px;
     overflow-wrap: anywhere;
-    font-family: inherit;
+    font-family: var(--mainFontFamily, inherit);
 }
 #clg-appearance-dialog.clg-refined .clr-sample:has(+ .clr-sample) { padding-bottom: 0; }
 #clg-appearance-dialog.clg-refined .clr-sample + .clr-sample { padding-top: 0; margin-top: var(--clr-preview-message-gap, 20px); }
@@ -1600,7 +1600,7 @@ body.clg-enhanced.clg-refined-runtime.clg-legacy-bg-veil :is(#bg1, #bg2)[data-cl
 /* MODULE: runtime-controls.css */
 /* Runtime notices and the explicit save/discard decision. */
 #clg-menu:not([open]) { display: none !important; }
-#clg-unsaved-dialog {
+:is(#clg-unsaved-dialog,#clg-refresh-dialog) {
     width: min(330px, calc(100vw - 48px));
     max-width: none;
     padding: 22px 16px 16px;
@@ -1617,11 +1617,11 @@ body.clg-enhanced.clg-refined-runtime.clg-legacy-bg-veil :is(#bg1, #bg2)[data-cl
     box-shadow: var(--clg-refined-shadow, 0 16px 48px rgb(0 0 0 / .28), inset 0 1px 0 rgb(255 255 255 / .16));
     text-align: center;
 }
-#clg-unsaved-dialog:not([open]) { display: none !important; }
-#clg-unsaved-dialog::backdrop { background: rgb(0 0 0 / .12); }
-#clg-unsaved-dialog h2 { margin: 0 0 8px; font-size: 19px; font-weight: 600; }
-#clg-unsaved-dialog p { margin: 0 0 20px; font-size: 14px; opacity: .8; }
-#clg-unsaved-dialog button {
+:is(#clg-unsaved-dialog,#clg-refresh-dialog):not([open]) { display: none !important; }
+:is(#clg-unsaved-dialog,#clg-refresh-dialog)::backdrop { background: rgb(0 0 0 / .12); }
+:is(#clg-unsaved-dialog,#clg-refresh-dialog) h2 { margin: 0 0 8px; font-size: 19px; font-weight: 600; }
+:is(#clg-unsaved-dialog,#clg-refresh-dialog) p { margin: 0 0 20px; font-size: 14px; opacity: .8; }
+:is(#clg-unsaved-dialog,#clg-refresh-dialog) button {
     display: block;
     width: 100%;
     min-height: 48px;
@@ -1634,8 +1634,8 @@ body.clg-enhanced.clg-refined-runtime.clg-legacy-bg-veil :is(#bg1, #bg2)[data-cl
     font: inherit;
     font-size: 16px;
 }
-#clg-unsaved-dialog button[data-clg-choice="save"] { font-weight: 600; }
-#clg-unsaved-dialog button:focus-visible {
+:is(#clg-unsaved-dialog,#clg-refresh-dialog) button[data-clg-choice="save"] { font-weight: 600; }
+:is(#clg-unsaved-dialog,#clg-refresh-dialog) button:focus-visible {
     outline: 1.5px solid var(--clg-icon-color, currentColor);
     outline-offset: -4px;
 }
@@ -2022,3 +2022,4 @@ body.clg-enhanced.clg-refined-runtime.clg-motion-reduced #dialogue_del_mes > .me
 #clg-appearance-dialog.clg-refined .clr-sheet-handle {
     visibility: hidden !important;
 }
+#clg-appearance-dialog.clg-refined :is(.clr-sample-name,.clr-sample-floor) { align-self: start; line-height: max(22px, calc(var(--clr-preview-name-size) * 1.5), calc(var(--clr-preview-floor-size) * 1.5)); }
