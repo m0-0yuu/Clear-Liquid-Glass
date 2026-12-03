@@ -4,10 +4,10 @@
   "requires": [],
   "optional": [],
   "dependencies": [],
-  "js": "index.js?v=2.3.1",
-  "css": "style.css?v=2.3.1",
+  "js": "index.js?v=2.3.2-opacity",
+  "css": "style.css?v=2.3.2-opacity",
   "author": "Clear Liquid Glass",
-  "version": "2.3.1",
+  "version": "2.3.2",
   "auto_update": false,
   "minimum_client_version": "1.18.0",
   "hooks": {

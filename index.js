@@ -594,11 +594,12 @@ const CLGProfileModel = (() => {
     const THEME_ICON_KEYS = Object.freeze([...CLGThemeIcons.keys]);
     const WALLPAPER_FITTINGS = ['cover', 'contain', 'stretch', 'center'];
     const PALETTE_DEFAULT = {
-        main:'#F5F5F7', em:'#858D99', quote:'#C0C8D4', underline:'#C0C8D4',
+        main:'#F5F5F7', strong:null, em:'#858D99', quote:'#C0C8D4', underline:'#C0C8D4',
         glass:'#252832', border:'#C0C8D4', reading:'#252832', name:'#F5F5F7',
         userName:'#F5F5F7', floor:'#858D99', icon:'#C0C8D4', veil:'#252832', surface:'#252832',
         opacity:.18, borderOpacity:.23, readingOpacity:0, surfaceOpacity:0,
-        veilOpacity:0, blur:9, mainOpacity:1, emOpacity:1, quoteOpacity:1, underlineOpacity:1,
+        nameOpacity:1, userNameOpacity:1, floorOpacity:1, iconOpacity:1,
+        veilOpacity:0, blur:9, mainOpacity:1, strongOpacity:1, emOpacity:1, quoteOpacity:1, underlineOpacity:1,
     };
     const SPECS = {
         bodySize:[16,12,28,.5,'px','--clg-body-size'],
@@ -615,8 +616,8 @@ const CLGProfileModel = (() => {
         nameFloorGap:[10,2,24,1,'px','--clg-name-floor-gap'],
         contentWidth:[960,480,1440,20,'px','--clg-content-width'],
     };
-    const ALPHAS = ['opacity','borderOpacity','readingOpacity','surfaceOpacity','veilOpacity',
-        'mainOpacity','emOpacity','quoteOpacity','underlineOpacity'];
+    const ALPHAS = ['nameOpacity','userNameOpacity','floorOpacity','iconOpacity','opacity','borderOpacity','readingOpacity','surfaceOpacity','veilOpacity',
+        'mainOpacity','strongOpacity','emOpacity','quoteOpacity','underlineOpacity'];
     const clone = value => JSON.parse(JSON.stringify(value));
     const finite = value => typeof value === 'number' && Number.isFinite(value);
     const bounded = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -644,11 +645,12 @@ const CLGProfileModel = (() => {
         const palette = {...PALETTE_DEFAULT};
         for (const [key, value] of Object.entries(raw.palette || {})) {
             if (!(key in palette)) continue;
-            if (typeof PALETTE_DEFAULT[key] === 'string' && /^#[\da-f]{6}$/i.test(value)) palette[key] = value.toUpperCase();
+            if ((key === 'strong' || typeof PALETTE_DEFAULT[key] === 'string') && /^#[\da-f]{6}$/i.test(value)) palette[key] = value.toUpperCase();
             else if (key === 'blur' && finite(value)) palette.blur = bounded(value,0,30);
             else if (ALPHAS.includes(key) && finite(value)) palette[key] = bounded(value,0,key==='veilOpacity'?.8:['readingOpacity','surfaceOpacity'].includes(key)?.95:1);
         }
         if (!/^#[\da-f]{6}$/i.test(raw.palette?.userName || '')) palette.userName=palette.name;
+        if (!palette.strong) palette.strongOpacity = palette.mainOpacity;
         const typography = defaultTypography();
         for (const [key, spec] of Object.entries(SPECS)) {
             const value = raw.typography?.[key];
@@ -712,8 +714,13 @@ const CLGProfileModel = (() => {
             if (!Object.hasOwn(draft[selected][section],key)) return;
             const candidate=clone(draft[selected]);
             candidate[section][key]=value;
+            if (section === 'palette' && key === 'strongOpacity' && !candidate.palette.strong) {
+                candidate.palette.strong = candidate.palette.main;
+                draft[selected].palette.strong = candidate.palette.main;
+            }
             const normalized=normalizeProfile(candidate,selected);
             draft[selected][section][key]=normalized[section][key];
+            if (section === 'palette' && !normalized.palette.strong) draft[selected].palette.strongOpacity = normalized.palette.mainOpacity;
             notify();
         }
         function changeType(type,field,value) {
@@ -940,11 +947,13 @@ const CLGAppearanceCodec = (() => {
             '--clg-optic-soft':String(profile.optics.soft*Math.min(1,p.borderOpacity*1.8)),
             '--clg-optic-depth':String(profile.optics.depth),
             '--clg-text-shadow':shadowValue(profile),
-            '--clg-user-name-color':p.userName,
+            '--clg-user-name-color':rgba(p.userName,p.userNameOpacity),
+            '--clg-button-icon-color':rgba(p.icon,p.iconOpacity),
             '--clg-font-stack':CLGFonts.family(profile.fonts),
         };
         for(const [key,spec] of Object.entries(CLGProfileModel.SPECS))values[spec[5]]=t[key]+spec[4];
-        for(const key of ['name','floor','icon','veil'])values['--clg-'+key+'-color']=p[key];
+        for(const key of ['name','floor'])values['--clg-'+key+'-color']=rgba(p[key],p[key+'Opacity']);
+        for(const key of ['icon','veil'])values['--clg-'+key+'-color']=p[key];
         for(const [key,,variable]of FIELDS)values[variable]=rgba(p[key],p[alphaKey(key)]??1);
         return values;
     }
@@ -972,6 +981,7 @@ const CLGAppearanceCodec = (() => {
         const exclude=':not(:where(pre,pre *,code,code *,svg,svg *,.fa,.fas,.far,.fab,.fal,.fad,.fat,[class*="fa-"],[data-fa-i2svg],[contenteditable="true"],[contenteditable="true"] *))';
         return Object.entries(profile.types).map(([key,item])=>{
             const rules=[];
+            if (key === 'strong' && profile.palette.strong) rules.push('color:'+rgba(profile.palette.strong,profile.palette.strongOpacity)+'!important');
             if(item.size!==null)rules.push('font-size:'+(item.size==='body'?'var(--clg-body-size)':item.size+'px')+'!important');
             if(item.weight!==null)rules.push('font-weight:'+(item.weight==='body'?'var(--clg-body-weight)':item.weight)+'!important');
             return rules.length?'body :is(#chat .mes_text, #clg-appearance-dialog .clr-preview-body, #clg-appearance-dialog .clg-preview-body) :is('+selectors[key]+')'+exclude+'{'+rules.join(';')+'}':'';
@@ -2164,17 +2174,18 @@ const createRefinedUI = (() => {
     const hex = value => /^#[0-9a-f]{6}$/i.test(value || '') ? value.toUpperCase() : '#808080';
     const round = value => String(Math.round(number(value) * 100) / 100);
     const COLORS = {
-        main: { title: '普通文字', alpha: 'mainOpacity' },
-        quote: { title: '引号对白', alpha: 'quoteOpacity' },
-        em: { title: '原文斜体', alpha: 'emOpacity' },
+        main: { title: '正文', alpha: 'mainOpacity' },
+        quote: { title: '引号内文字', alpha: 'quoteOpacity' },
+        strong: { title: '正文加粗', alpha: 'strongOpacity' },
+        em: { title: '正文斜体', alpha: 'emOpacity' },
         underline: { title: '下划线文字', alpha: 'underlineOpacity' },
-        name: { title: '角色名' }, userName: { title: '用户名' }, floor: { title: '楼层编号' }, icon: { title: '按钮图标' },
+        name: { title: '角色名', alpha: 'nameOpacity' }, userName: { title: '用户名', alpha: 'userNameOpacity' }, floor: { title: '楼层编号', alpha: 'floorOpacity' }, icon: { title: '按钮图标', alpha: 'iconOpacity' },
         glass: { title: '玻璃基色', alpha: 'opacity' }, border: { title: '玻璃边缘', alpha: 'borderOpacity' },
         reading: { title: '阅读底色', alpha: 'readingOpacity' }, surface: { title: '面板底色', alpha: 'surfaceOpacity' },
         veil: { title: '背景遮罩颜色', alpha: 'veilOpacity' },
         shadow: { title: '阴影颜色' },
     };
-    const TYPES = { quote: '引号内文字', em: '原文斜体', strong: '原文加粗', underline: '下划线文字' };
+    const TYPES = { quote: '引号内文字', strong: '正文加粗', em: '正文斜体', underline: '下划线文字' };
     const TYPO_LABELS = {
         bodySize: '正文字号', bodyWeight: '正文粗细', nameSize: '名称字号', nameWeight: '名称粗细',
         floorSize: '编号字号', floorWeight: '编号粗细', lineHeight: '行间距', messageGap: '消息间距',
@@ -2255,7 +2266,7 @@ const createRefinedUI = (() => {
         }
         function help(text) { return '<p class="clr-help">' + html(text) + '</p>'; }
         const shadowSettings = () => profile().shadow || { enabled: false, color: '#000000', strength: .35, blur: 2 };
-        const colorValue = key => key === 'shadow' ? shadowSettings().color : profile().palette[key];
+        const colorValue = key => key === 'shadow' ? shadowSettings().color : (profile().palette[key] ?? profile().palette.main);
         const setColor = (key, value) => api.change(key === 'shadow' ? 'shadow' : 'palette', key === 'shadow' ? 'color' : key, value);
         const wallpaperSettings = () => profile().wallpaper || { file: null, fitting: 'cover' };
         const validWallpaperFile = file => typeof file === 'string' && file.length > 0 && !/[\\/\u0000-\u001f\u007f]/.test(file) && file !== '.' && file !== '..';
@@ -2279,7 +2290,7 @@ const createRefinedUI = (() => {
                 '<span class="clr-chevron">' + svg('chevron') + '</span></button>';
         }
         function range(section, key, label, min, max, step, unit = '', scale = 1, disabled = false) {
-            const fallback = section === 'palette' && ['mainOpacity', 'emOpacity', 'quoteOpacity', 'underlineOpacity'].includes(key) ? 1 : min / scale;
+            const fallback = section === 'palette' && ['mainOpacity', 'strongOpacity', 'emOpacity', 'quoteOpacity', 'underlineOpacity'].includes(key) ? 1 : min / scale;
             const value = number(profile()[section]?.[key] ?? fallback, fallback);
             return numberRow({ id: 'clr-' + section + '-' + key, label, min, max, step, unit, disabled,
                 value: scale === 1 ? value : Number((value * scale).toPrecision(15)),
@@ -2333,8 +2344,8 @@ const createRefinedUI = (() => {
         function preview() {
             const floor = (number, name, body) => '<div class="clr-sample" data-clr-sample-role="'+(number===13?'user':'character')+'"><div class="clr-sample-meta"><span class="clr-sample-floor">#' + number + '</span><span class="clr-sample-name">' + name + '</span></div><div class="clr-sample-body clr-preview-body">' + body + '</div></div>';
             return '<details class="clr-preview-card"' + (previewOpen ? ' open' : '') + '><summary><span>预览</span><span class="clr-preview-chevron">' + svg('chevron') + '</span></summary>' +
-                floor(12, 'Character', '<p>正文，<q>“引号内文字”</q></p><p><strong>原文加粗</strong></p>') +
-                floor(13, 'User', '<p><em>原文斜体</em>，<u>下划线文字</u></p>') + '</details>';
+                floor(12, 'Character', '<p>正文，<q>“引号内文字”</q></p><p><strong>正文加粗</strong></p>') +
+                floor(13, 'User', '<p><em>正文斜体</em>，<u>下划线文字</u></p>') + '</details>';
         }
         function typeSummary(key) {
             const t = profile().types[key] || {};
@@ -2362,7 +2373,7 @@ const createRefinedUI = (() => {
                     '<span class="clr-icon-choice-glyph" aria-hidden="true">' + CLGThemeIcons.svg(key) + '</span><span class="clr-icon-check" aria-hidden="true">' + svg('check') + '</span></button>').join('') + '</div>';
         }
         function colors() {
-            return preview() + group(['main', 'quote', 'em', 'underline'].map(colorRow).join(''), '聊天文字') +
+            return preview() + group(['main', 'quote', 'strong', 'em', 'underline'].map(colorRow).join(''), '聊天文字') +
                 group(['name', 'userName', 'floor', 'icon'].map(colorRow).join(''), '名称与界面') +
                 group(rowLink('文字阴影', 'shadow', '', '', shadowSettings().enabled ? '开启' : '关闭')); 
         }
@@ -2401,7 +2412,7 @@ const createRefinedUI = (() => {
         }
         function typography() {
             return preview() + fontRows() + group(typeRange('bodySize') + typeRange('bodyWeight'), '基础排版') +
-                group(Object.keys(TYPES).map(key => rowLink(TYPES[key], 'type:' + key, '', key, typeSummary(key))).join(''), '分类文字') +
+                group(Object.keys(TYPES).map(key => rowLink(TYPES[key], 'type:' + key, '', '', typeSummary(key))).join(''), '分类文字') +
                 group(rowLink('名称与楼层', 'names', profile().floors ? '显示楼层编号' : '隐藏楼层编号') +
                     rowLink('间距与对齐', 'spacing', '行间距、段落、消息与左右留白'), '更多排版') +
                 resetButton('typography', '恢复基础排版');
@@ -2714,8 +2725,9 @@ const createRefinedUI = (() => {
                 sample.style.setProperty('--clr-preview-floor-size', t.floorSize + 'px');
                 sample.classList.toggle('clr-no-floors', !p.floors);
                 sample.style.color = colorRgba(p.palette.main, p.palette.mainOpacity ?? 1);
-                sample.querySelector('.clr-sample-floor').style.cssText = 'font-size:' + t.floorSize + 'px;font-weight:' + t.floorWeight + ';color:' + hex(p.palette.floor);
-                sample.querySelector('.clr-sample-name').style.cssText = 'font-size:' + t.nameSize + 'px;font-weight:' + t.nameWeight + ';color:' + hex(sample.dataset.clrSampleRole==='user'?p.palette.userName:p.palette.name);
+                sample.querySelector('.clr-sample-floor').style.cssText = 'font-size:' + t.floorSize + 'px;font-weight:' + t.floorWeight + ';color:' + colorRgba(p.palette.floor,p.palette.floorOpacity);
+                const nameKey = sample.dataset.clrSampleRole === 'user' ? 'userName' : 'name';
+                sample.querySelector('.clr-sample-name').style.cssText = 'font-size:' + t.nameSize + 'px;font-weight:' + t.nameWeight + ';color:' + colorRgba(p.palette[nameKey],p.palette[nameKey+'Opacity']);
                 const body = sample.querySelector('.clr-sample-body');
                 body.style.gridColumn = t.textStart === 'edge' || !p.floors ? '1 / -1' : '2';
                 body.style.textAlign = t.textAlign === 'justify' ? 'justify' : 'left';
@@ -2726,10 +2738,7 @@ const createRefinedUI = (() => {
                     const style = p.types[key] || {};
                     node.style.fontSize = style.size == null ? '' : (style.size === 'body' ? t.bodySize : style.size) + 'px';
                     node.style.fontWeight = style.weight == null ? '' : style.weight === 'body' ? String(t.bodyWeight) : String(style.weight);
-                    if (key !== 'strong') {
-                        const colorKey = key === 'em' ? 'em' : key;
-                        node.style.color = colorRgba(p.palette[colorKey], p.palette[colorKey + 'Opacity'] ?? 1);
-                    }
+                    node.style.color = p.palette[key] ? colorRgba(p.palette[key], p.palette[key + 'Opacity'] ?? 1) : '';
                 }
             }
         }

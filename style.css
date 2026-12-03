@@ -2029,3 +2029,13 @@ body.clg-refined-runtime .clg-ui { font-family: var(--clg-font-stack, -apple-sys
 body.clg-refined-runtime #clg-appearance-dialog.clg-refined { font-family: var(--clg-font-stack, -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif); }
 #clg-appearance-dialog.clg-refined select[data-clr-font] { width: 100%; max-width: 100%; min-width: 0; text-overflow: ellipsis; }
 #clg-appearance-dialog.clg-refined input#clr-font-file[hidden], #clg-appearance-dialog.clg-refined #clr-font-status[hidden], #clg-appearance-dialog.clg-refined #clr-current-name[hidden] { display:none!important; }
+
+/* Apply icon alpha to glyphs while keeping labels and control surfaces legible. */
+body.clg-enhanced :is(.clg-ui svg, .clg-menu-icon, .clg-icon-button svg, .clr-row-icon svg,
+    .clr-theme-icon-preview svg, .clr-icon-choice-glyph svg, .clg-home-action > svg,
+    #chat .mes_buttons .mes_button, #send_form #leftSendForm > div, #send_form #rightSendForm > div,
+    #options .options-content :is(i, a > div:first-child), #extensionsMenu .extensionsMenuExtensionButton,
+    .welcomePanel .welcomeHeaderTitle .mes_button, .welcomeRecent .recentChatList .chatActions button) {
+    --clg-icon-color: var(--clg-button-icon-color);
+    color: var(--clg-button-icon-color, currentColor);
+}
