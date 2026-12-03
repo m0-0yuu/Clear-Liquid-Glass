@@ -1,5 +1,5 @@
-/* Clear Liquid Glass 2.2 · integrated appearance and manual-save runtime.
- * Build: 2026-12-01. Existing A/B theme JSON are retained.
+/* Clear Liquid Glass 2.3 · integrated appearance and manual-save runtime.
+ * Build: 2026-12-03. Existing A/B theme JSON are retained.
  */
 /* MODULE: platform-controller.js */
 const createPlatformController = (() => {
@@ -306,14 +306,48 @@ function createPlatformController() {
 /* Inline monochrome drawings: no remote requests, emoji fonts, or image assets. */
 const CLGThemeIcons = (() => {
     const paths = {
-        moon: '<path d="M20.3 14.4A8.6 8.6 0 0 1 9.6 3.7a8.6 8.6 0 1 0 10.7 10.7Z"/>',
-        sparkle: '<path d="m12 2.7 2.7 6.6 6.6 2.7-6.6 2.7-2.7 6.6-2.7-6.6L2.7 12l6.6-2.7L12 2.7Z"/>',
-        sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
-        flower: '<path d="M8.6 7.2C6 3.1 12.1.4 14 4.7c.4.8.4 1.6.2 2.5 4.2-2.1 7.4 3.8 3.3 6l-1 .3c3.2 3.3-1 7.8-4.2 4.6l-.3-.4c-2.6 3.9-7.9.4-5.4-3.4l.6-.7C2.5 13 3.2 6.9 7.7 7.1l.9.1Z"/><circle cx="11.7" cy="11.6" r="1.5"/>',
-        heart: '<path d="M20.4 4.9a5.1 5.1 0 0 0-7.2 0L12 6.1l-1.2-1.2a5.1 5.1 0 0 0-7.2 7.2L12 20.5l8.4-8.4a5.1 5.1 0 0 0 0-7.2Z"/>',
-        butterfly: '<path d="M12 13C10.5 7 4.4 2.6 2.5 4.5c-2 2 2.4 8.3 7.2 9.4C4.1 13.4 3 18.4 6.2 20c3 1.5 5-1.8 5.8-6.3.8 4.5 2.8 7.8 5.8 6.3 3.2-1.6 2.1-6.6-3.5-6.1 4.8-1.1 9.2-7.4 7.2-9.4C19.6 2.6 13.5 7 12 13Z"/><path d="M12 13v4"/>',
+        "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+        "moon": '<path d="M20.3 14.4A8.6 8.6 0 0 1 9.6 3.7a8.6 8.6 0 1 0 10.7 10.7Z"/>',
+        "sparkle": '<path d="m12 2.7 2.7 6.6 6.6 2.7-6.6 2.7-2.7 6.6-2.7-6.6L2.7 12l6.6-2.7L12 2.7Z"/>',
+        "sparkles": '<path d="m9 3 1.8 5.2L16 10l-5.2 1.8L9 17l-1.8-5.2L2 10l5.2-1.8Z M18 12l1.2 3.8L23 17l-3.8 1.2L18 22l-1.2-3.8L13 17l3.8-1.2Z M19 2v5m-2.5-2.5h5"/>',
+        "orbit": '<circle cx="12" cy="12" r="4.5"/><ellipse cx="12" cy="12" rx="11" ry="4.8" transform="rotate(-30 12 12)"/>',
+        "cloud": '<path d="M5.5 18a4.5 4.5 0 0 1-.6-9 6.8 6.8 0 0 1 13-1.3A5.2 5.2 0 0 1 18.5 18Z"/>',
+        "snowflake": '<path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 3 3-3m-6 16 3-3 3 3M4.3 10.5l4.2-1.1-1.1-4.2m12.3 8.3-4.2 1.1 1.1 4.2M4.3 13.5l4.2 1.1-1.1 4.2m12.3-8.3-4.2-1.1 1.1-4.2"/>',
+        "droplet": '<path d="M11.45 3.55Q12 2.73 12.55 3.55C15 7.2 19.4 11.3 19.4 14.7a7.4 7.4 0 0 1-14.8 0c0-3.4 4.4-7.5 6.85-11.15Z"/>',
+        "zap": '<path d="m13 2-9 12h7l-1 8 10-12h-8Z"/>',
+        "flame": '<path d="M12 2c1 5 6 6 7 11a7 7 0 0 1-14 1c0-3 2-5 4-7 0 3 1 4 2 4 2-3 1-6 1-9Z"/><path d="M12 13c-4 4-3 8 0 8s4-4 0-8Z"/>',
+        "leaf": '<path d="M20 3C9 2 3 7 5 15s16 6 15-12ZM3 21 16 8"/>',
+        "flower": '<path d="M8.6 7.2C6 3.1 12.1.4 14 4.7c.4.8.4 1.6.2 2.5 4.2-2.1 7.4 3.8 3.3 6l-1 .3c3.2 3.3-1 7.8-4.2 4.6l-.3-.4c-2.6 3.9-7.9.4-5.4-3.4l.6-.7C2.5 13 3.2 6.9 7.7 7.1l.9.1Z"/><circle cx="11.7" cy="11.6" r="1.5"/>',
+        "cat": '<path d="M3.5 11.5 3 3.8q0-1 1-.5l5.3 3.3q2.7-.7 5.4 0L20 3.3q1-.5 1 .5l-.5 7.7c3 6.8-2.4 9.5-8.5 9.5s-11.5-2.7-8.5-9.5Z"/><path d="m5.8 7 .3 2m12.1-2-.3 2M2 14l4 1m-3.4 2.6 3.5-.7M22 14l-4 1m3.4 2.6-3.5-.7"/><g fill="currentColor" stroke="none"><ellipse cx="8" cy="12.3" rx="1.15" ry="1.45"/><ellipse cx="16" cy="12.3" rx="1.15" ry="1.45"/><path d="M10.4 14.9q1.6-.7 3.2 0Q13 16.4 12 16.6q-1-.2-1.6-1.7Z"/></g><path d="M12 16.5q-.9 2-2.4 1m2.4-1q.9 2 2.4 1"/>',
+        "dog": '<path d="M6.1 7.7C7.2 5 9.9 4.5 12 4.6c3.3 0 5.3 1.1 6.1 3.1m-13 5.1C4 17 7 19.9 10.3 20m3.4 0c3.3-.1 6.3-3 5.2-7.2"/><path d="M7.2 6.1C4.8 3.7 1.2 7.4 1.7 12.3c.3 2.6 2.4 3.3 4 1.2C7.6 11 8.2 7.4 7.2 6.1Zm9.6 0c2.4-2.4 6 1.3 5.5 6.2-.3 2.6-2.4 3.3-4 1.2-1.9-2.5-2.5-6.1-1.5-7.4Z"/><g fill="currentColor" stroke="none"><circle cx="8.9" cy="12.2" r="1.35"/><circle cx="15.1" cy="12.2" r="1.35"/><path d="M10.4 14.8q1.6-.9 3.2 0-.2 1.5-1.6 1.8-1.4-.3-1.6-1.8Z"/></g><path d="M9.3 17q1.3 1.2 2.7-.5 1.4 1.7 2.7.5m-4 .7v1.2c0 2.5 3.2 2.5 3.2-.1v-1"/>',
+        "wolf": '<path d="M4.5 10.2 4 4.4q0-1 .9-.6l4.2 2.4q2.9-.9 5.8 0l4.2-2.4q.9-.4.9.6l-.5 5.8q1.4 1.6 1.5 3.9l-1.9-.4.5 2q-2.2 4.5-7.6 4.8-5.4-.3-7.6-4.8l.5-2-1.9.4q.1-2.3 1.5-3.9Z"/><g fill="currentColor" stroke="none"><circle cx="8.4" cy="12" r="1.2"/><circle cx="15.6" cy="12" r="1.2"/><path d="M10.6 15q1.4-.8 2.8 0-.2 1.1-1.4 1.6-1.2-.5-1.4-1.6Z"/></g><path d="M12 16.6q-.7 1.4-1.8.9m1.8-.9q.7 1.4 1.8.9"/>',
+        "rabbit": '<path d="M8 12C4 1 9 0 11 11h2c2-11 7-10 3 1 6 5 2 9-4 9s-10-4-4-9Z"/><path d="M9 16h.1m5.8 0h.1m-3.5 2h1"/>',
+        "bird": '<path d="M16 7a3 3 0 0 1 5-1l2 2-3 1v3c0 5-4 8-9 8H3l5-5-5-2c5 0 7-3 10-4Z"/><path d="M10 16c3 0 5-2 6-4"/><circle cx="18" cy="7" r=".7" fill="currentColor"/>',
+        "squirrel": '<path d="M13 20H6a3 3 0 0 1 1-5l1-3 3-1 2-3 3 2 1 3-2 3 1 4h3M8 15C0 14 1 5 7 3c4-2 8 1 7 4-1 3-5 3-6 0"/><circle cx="14" cy="12" r=".7" fill="currentColor"/>',
+        "butterfly": '<g transform="translate(1.8 1.8) scale(.85)"><path d="M12 13C10.5 7 4.4 2.6 2.5 4.5c-2 2 2.4 8.3 7.2 9.4C4.1 13.4 3 18.4 6.2 20c3 1.5 5-1.8 5.8-6.3.8 4.5 2.8 7.8 5.8 6.3 3.2-1.6 2.1-6.6-3.5-6.1 4.8-1.1 9.2-7.4 7.2-9.4C19.6 2.6 13.5 7 12 13Z"/><path d="M12 13v4"/></g>',
+        "ghost": '<path d="M4 21V10a8 8 0 0 1 16 0v11l-4-3-4 3-4-3Z"/><path d="M9 11h.1m5.9 0h.1" stroke-width="2.8"/>',
+        "paw-print": '<ellipse cx="5" cy="10" rx="1.8" ry="2.4"/><ellipse cx="9.5" cy="6.5" rx="1.8" ry="2.5"/><ellipse cx="14.5" cy="6.5" rx="1.8" ry="2.5"/><ellipse cx="19" cy="10" rx="1.8" ry="2.4"/><path d="M12 12c-2 0-3 2-5 4-3 4 0 5 3 4 1-.5 3-.5 4 0 3 1 6 0 3-4-2-2-3-4-5-4Z"/>',
+        "paw-pair": '<g fill="currentColor" stroke="none"><g transform="translate(7 15) rotate(-19)"><ellipse cx="0" cy="1.7" rx="2.35" ry="1.95"/><circle cx="-2.9" cy="-.8" r="1"/><circle cx="-1.2" cy="-3" r="1.05"/><circle cx="1.2" cy="-3" r="1.05"/><circle cx="2.9" cy="-.8" r="1"/></g><g transform="translate(16.7 8.7) rotate(13)"><ellipse cx="0" cy="1.7" rx="2.35" ry="1.95"/><circle cx="-2.9" cy="-.8" r="1"/><circle cx="-1.2" cy="-3" r="1.05"/><circle cx="1.2" cy="-3" r="1.05"/><circle cx="2.9" cy="-.8" r="1"/></g></g>',
+        "apple": '<path d="M12 7C5 2 1 9 5 17c2 5 5 4 7 3 2 1 5 2 7-3 4-8 0-15-7-10Zm0 0c0-3 2-5 5-5"/>',
+        "citrus": '<path d="M3 8a10 10 0 0 0 18 0Zm3 2 6 6 6-6M12 8v8"/><path d="M3 8h18"/>',
+        "pizza": '<path d="M12 2 2 20q10 5 20 0Z M4.5 16.5q7.5 3.5 15 0"/><circle cx="12" cy="10" r="1.4"/><circle cx="9" cy="15" r="1.2"/><circle cx="16" cy="15" r="1.2"/>',
+        "cake-slice": '<path d="m3 11 10-8 8 8v9H3Zm0 4h18M3 11h18"/><path d="M13 3V1"/>',
+        "lollipop": '<circle cx="10" cy="9" r="7"/><path d="m15 14 7 7M6 6c5-5 10 4 4 6-4 1-4-5-1-4"/>',
+        "candy": '<rect x="6" y="7" width="12" height="10" rx="4" transform="rotate(-35 12 12)"/><path d="m6 9-4-1 1 7 4-2m11-2 4 1-1-7-4 2"/>',
+        "send": '<path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/>',
+        "compass": '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5Z"/>',
+        "headphones": '<path d="M3 13v-2a9 9 0 0 1 18 0v2M3 13h3v7H5a2 2 0 0 1-2-2Zm18 0h-3v7h1a2 2 0 0 0 2-2Z"/>',
+        "palette": '<path d="M12 3a9 9 0 1 0 0 18c2 0 3-1 2-3s1-3 3-2c6 1 6-13-5-13Z"/><circle cx="7" cy="9" r="1"/><circle cx="12" cy="7" r="1"/><circle cx="17" cy="10" r="1"/><circle cx="7" cy="14" r="1"/>',
+        "camera": '<path d="M3 7h4l2-3h6l2 3h4v13H3Z"/><circle cx="12" cy="13" r="4"/>',
+        "aperture": '<circle cx="12" cy="12" r="9"/><path d="M14 3.3 6 17m14.7-7H5m10 11-7-13m9.5-3.2L10 18M3.3 14h15m-5-11 7 13"/>',
+        "infinity": '<path d="M12 12C8 6 3 5 3 12s5 6 9 0 9-6 9 0-5 6-9 0Z"/>',
+        "star": '<path d="m12 2 3.1 6.4 7 .9-5.1 5 1.2 7L12 18l-6.2 3.3 1.2-7-5.1-5 7-.9Z"/>',
+        "diamond": '<path d="m12 2 9 10-9 10L3 12Z"/>',
+        "club": '<path d="M12 3a4 4 0 0 1 3 6.6 4 4 0 1 1-2 6.4l2 5H9l2-5a4 4 0 1 1-2-6.4A4 4 0 0 1 12 3Z"/>',
+        "heart": '<path d="M20.4 4.9a5.1 5.1 0 0 0-7.2 0L12 6.1l-1.2-1.2a5.1 5.1 0 0 0-7.2 7.2L12 20.5l8.4-8.4a5.1 5.1 0 0 0 0-7.2Z"/>',
+        "spade": '<path d="M12 2C9 6 3 9 3 14a4 4 0 0 0 8 1l-2 6h6l-2-6a4 4 0 0 0 8-1c0-5-6-8-9-12Z"/>',
     };
-    const labels = {moon:'月牙',sparkle:'星芒',sun:'太阳',flower:'花朵',heart:'爱心',butterfly:'蝴蝶'};
+    const labels = {"sun": "太阳", "moon": "月牙", "sparkle": "星芒", "sparkles": "星簇", "orbit": "星环", "cloud": "云朵", "snowflake": "雪花", "droplet": "水滴", "zap": "闪电", "flame": "火焰", "leaf": "叶子", "flower": "花朵", "cat": "猫咪", "dog": "狗头", "wolf": "狼头", "rabbit": "兔子", "bird": "飞鸟", "squirrel": "松鼠", "butterfly": "蝴蝶", "ghost": "幽灵", "paw-print": "爪印", "paw-pair": "双爪印", "apple": "苹果", "citrus": "柑橘", "pizza": "披萨", "cake-slice": "切片蛋糕", "lollipop": "棒棒糖", "candy": "糖果", "send": "纸飞机", "compass": "指南针", "headphones": "耳机", "palette": "调色盘", "camera": "相机", "aperture": "光圈", "infinity": "无限", "star": "五角星", "diamond": "菱形", "club": "梅花", "heart": "爱心", "spade": "黑桃"};
     return Object.freeze({keys:Object.keys(paths),labels:Object.freeze(labels),svg(id){
         return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[id]||paths.moon)+'</svg>';
     }});
@@ -340,17 +374,229 @@ const CLG_NAV_PATHS = {
 };
 
 
+/* MODULE: font-controller.js */
+/* No bundled system fonts. Custom font bytes live only in this browser's IndexedDB.
+ * Remote presets are requested only when chosen; no chat text is sent. */
+const CLGFonts = (() => {
+    const choices = Object.freeze({
+        zh: [['system','跟随系统'],['pingfang','苹方（苹果）'],['serif-sc','思源宋体'],['wenkai','霞鹜文楷']],
+        en: [['system','跟随系统'],['sf','San Francisco（苹果）'],['lora','Lora'],['georgia','Georgia']],
+    });
+    const ranges = {
+        zh:'U+2E80-2FFF,U+3000-303F,U+3100-312F,U+31A0-31BF,U+31C0-31EF,U+3400-4DBF,U+4E00-9FFF,U+F900-FAFF,U+FE10-FE1F,U+FE30-FE4F,U+FF00-FFEF,U+20000-323AF',
+        en:'U+0000-024F,U+1D00-1DBF,U+1E00-1EFF,U+2000-206F,U+20A0-20CF,U+2100-214F,U+2C60-2C7F,U+A720-A7FF,U+AB30-AB6F',
+    };
+    const sources = {
+        'serif-sc':'https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@200..900&display=swap',
+        wenkai:['light','regular','bold'].map(weight=>'https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@1.7.0/lxgwwenkai-'+weight+'.css'),
+        lora:'https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&display=swap',
+    };
+    const alias = (lang,id) => 'CLG23_' + lang + '_' + id.replace(/[^a-z0-9]/gi,'_');
+    const normalize = (lang,id) => choices[lang]?.some(([k])=>k===id) || (typeof id==='string' && /^local:[a-f0-9]{32}$/.test(id)) ? id : 'system';
+    const normalizePair = raw=>({zh:normalize('zh',raw?.zh),en:normalize('en',raw?.en)});
+    const base = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif';
+    function family(raw){
+        const {zh,en}=normalizePair(raw);
+        if(zh==='system'&&en==='system')return 'initial';
+        const list=[];
+        if(zh!=='system')list.push('"'+alias('zh',zh)+'"');
+        if(en==='sf')list.push('system-ui');
+        else if(en!=='system')list.push('"'+alias('en',en)+'"');
+        // Language aliases have disjoint unicode ranges. The ordinary system
+        // stack is only the final fallback, not an earlier all-script face.
+        if(en==='georgia')list.push('Georgia');
+        list.push(base);
+        return list.join(', ');
+    }
+    const dbName='clear-liquid-glass-fonts-v1';
+    let dbPromise=null;
+    function database(){
+        if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{
+            if(!globalThis.indexedDB){reject(new Error('当前浏览器不支持本地字体存储。'));return;}
+            const r=indexedDB.open(dbName,1);
+            r.onupgradeneeded=()=>{
+                if(!r.result.objectStoreNames.contains('fonts'))r.result.createObjectStore('fonts',{keyPath:'id'});
+                if(!r.result.objectStoreNames.contains('catalog'))r.result.createObjectStore('catalog',{keyPath:'id'});
+            };
+            r.onsuccess=()=>{r.result.onversionchange=()=>{r.result.close();dbPromise=null;};resolve(r.result);};
+            r.onerror=()=>reject(r.error||new Error('无法打开字体库。'));
+            r.onblocked=()=>reject(new Error('字体库正被其他页面占用。'));
+        }).catch(e=>{dbPromise=null;throw e;});
+        return dbPromise;
+    }
+    async function request(mode,action,store='fonts'){
+        const db=await database();
+        return new Promise((resolve,reject)=>{
+            const tx=db.transaction(store,mode);let result;
+            const r=action(tx.objectStore(store));
+            r.onsuccess=()=>{result=r.result;};
+            tx.oncomplete=()=>resolve(result);
+            tx.onerror=tx.onabort=()=>reject(tx.error||r.error||new Error('字体库操作失败。'));
+        });
+    }
+    let catalog=[];
+    async function list(){
+        const rows=await request('readonly',s=>s.getAll(),'catalog');
+        catalog=rows.map(({id,name})=>({id,name}));
+        return catalog.slice();
+    }
+    function weightRange(bytes){
+        try{
+            const d=new DataView(bytes),n=d.getUint16(4);
+            if(![0x00010000,0x4f54544f].includes(d.getUint32(0)))return '400';
+            for(let i=0;i<n;i++){
+                const p=12+16*i;if(d.getUint32(p)!==0x66766172)continue;
+                const offset=d.getUint32(p+8),a=offset+d.getUint16(offset+4),count=d.getUint16(offset+8),size=d.getUint16(offset+10);
+                for(let j=0;j<count;j++){
+                    const b=a+j*size;if(d.getUint32(b)!==0x77676874)continue;
+                    const min=Math.max(1,d.getInt32(b+4)/65536),max=Math.min(1000,d.getInt32(b+12)/65536);
+                    if(Number.isFinite(min)&&Number.isFinite(max)&&min<max)return min+' '+max;
+                }
+            }
+        }catch{}
+        return '400';
+    }
+    async function importFile(file){
+        if(!file || !/\.(ttf|otf|woff2)$/i.test(file.name))throw new Error('请选择 .ttf、.otf 或 .woff2 字体文件。');
+        if(file.size>32*1024*1024)throw new Error('单个字体文件不能超过 32 MB。');
+        if(typeof FontFace!=='function')throw new Error('当前浏览器不支持导入字体。');
+        const bytes=await file.arrayBuffer();
+        const sig=new DataView(bytes);
+        if(bytes.byteLength<12||![0x00010000,0x4f54544f,0x774f4632].includes(sig.getUint32(0)))throw new Error('文件不是受支持的字体格式。');
+        // FontFace.load validates real font data before persisting any bytes.
+        await new FontFace('CLG23_Validate',bytes).load();
+        const records=await request('readonly',s=>s.getAll(),'catalog');
+        const input=new Uint8Array(bytes);
+        for(const candidate of records.filter(r=>r.size===bytes.byteLength)){
+            const row=await request('readonly',s=>s.get(candidate.id));
+            if(row?.bytes?.byteLength===bytes.byteLength&&new Uint8Array(row.bytes).every((v,i)=>v===input[i])){
+                if(!catalog.some(x=>x.id===row.id))catalog.push({id:row.id,name:row.name});return {id:row.id,name:row.name};
+            }
+        }
+        const id='local:'+Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+        const record={id,name:file.name.slice(0,180),bytes};
+        const db=await database();
+        await new Promise((resolve,reject)=>{
+            const tx=db.transaction(['fonts','catalog'],'readwrite');
+            tx.objectStore('fonts').put(record);
+            tx.objectStore('catalog').put({id,name:record.name,size:bytes.byteLength});
+            tx.oncomplete=()=>resolve();tx.onabort=tx.onerror=()=>reject(tx.error||new Error('无法保存字体文件，可能是存储空间不足。'));
+        });
+        catalog.push({id,name:record.name});
+        return {id,name:record.name};
+    }
+    function items(lang,current){
+        const all=[...choices[lang],...catalog.map(({id,name})=>[id,name])];
+        if(current?.startsWith('local:')&&!all.some(([id])=>id===current))all.push([current,'自定义字体（本机未找到）']);
+        return [...all,['import','从文件导入…']];
+    }
+    function intervals(value){
+        return String(value).split(',').map(s=>s.trim().match(/^U\+([0-9a-f?]{1,6})(?:-([0-9a-f]{1,6}))?$/i)).filter(Boolean).map(([,a,b])=>[parseInt(a.replace(/\?/g,'0'),16),parseInt(b||a.replace(/\?/g,'F'),16)]);
+    }
+    function intersect(a,b){
+        const result=[];
+        for(const [lo,hi] of intervals(a))for(const [x,y] of intervals(b))if(Math.max(lo,x)<=Math.min(hi,y))result.push('U+'+Math.max(lo,x).toString(16)+'-'+Math.min(hi,y).toString(16));
+        return result.join(',');
+    }
+    function remoteRules(css,url,lang,id){
+        // Only allow font-face declarations, not remote arbitrary styles or imports.
+        const rules=[];
+        for(const m of String(css).replace(/\/\*[\s\S]*?\*\//g,'').matchAll(/@font-face\s*\{([^{}]*)\}/gi)){
+            const field=key=>m[1].match(new RegExp('(?:^|;)\\s*'+key+'\\s*:\\s*([^;]+)','i'))?.[1]?.trim();
+            const range=intersect(field('unicode-range')||'U+0-10FFFF',ranges[lang]);
+            if(!range)continue;
+            const src=[];
+            for(const u of (field('src')||'').matchAll(/url\(\s*['"]?([^'"\s)]+)['"]?\s*\)/gi)){
+                const resolved=new URL(u[1],url);
+                if(resolved.protocol==='https:'&&['fonts.gstatic.com','cdn.jsdelivr.net'].includes(resolved.hostname))src.push('url('+JSON.stringify(resolved.href)+')');
+            }
+            if(!src.length)continue;
+            const weight=field('font-weight')||'400',style=field('font-style')||'normal';
+            if(!/^(normal|bold|[1-9]00(?:\s+[1-9]00)?)$/.test(weight)||! /^(normal|italic|oblique)$/.test(style))continue;
+            rules.push('@font-face{font-family:'+JSON.stringify(alias(lang,id))+';src:'+src.join(',')+';font-weight:'+weight+';font-style:'+style+';font-display:swap;unicode-range:'+range+';}');
+        }
+        if(!rules.length)throw new Error('远程字体暂时无法载入。');
+        return rules.join('\n');
+    }
+    const installed=new Map(),pending=new Map(),problems=new Map();
+    let active=false,epoch=0,lastSignature='';
+    let onStatus=()=>{};
+    function localRules(lang,id){
+        const f=alias(lang,id);
+        const names=id==='pingfang'?[[200,'Ultralight'],[300,'Light'],[400,'Regular'],[500,'Medium'],[600,'Semibold']].map(([w,n])=>[w,'normal','PingFangSC-'+n]):[[400,'normal','Georgia'],[700,'normal','Georgia Bold'],[400,'italic','Georgia Italic'],[700,'italic','Georgia Bold Italic']];
+        return names.map(([w,style,name])=>'@font-face{font-family:'+JSON.stringify(f)+';src:local('+JSON.stringify(name)+');font-weight:'+w+';font-style:'+style+';unicode-range:'+ranges[lang]+';}').join('\n');
+    }
+    async function ensure(lang,id){
+        if(id==='system'||id==='sf')return;
+        const key=lang+':'+id;
+        if(installed.has(key)||pending.has(key))return pending.get(key);
+        problems.delete(key);
+        const generation=epoch;
+        const job=(async()=>{
+            try{
+                let obj;
+                if(id.startsWith('local:')){
+                    const row=await request('readonly',s=>s.get(id));
+                    if(!row)throw new Error('当前设备没有这款自定义字体，请重新导入。');
+                    const face=new FontFace(alias(lang,id),row.bytes,{unicodeRange:ranges[lang],weight:weightRange(row.bytes)});
+                    await face.load();
+                    if(!active||generation!==epoch)return;
+                    document.fonts.add(face);obj={face};
+                }else{
+                    let css;
+                    if(sources[id]){
+                        const urls=Array.isArray(sources[id])?sources[id]:[sources[id]];
+                        css=(await Promise.all(urls.map(async url=>{
+                            const res=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer'});
+                            if(!res.ok)throw new Error('字体服务暂时不可用，已使用系统备用字体。');
+                            return remoteRules(await res.text(),res.url||url,lang,id);
+                        }))).join('\n');
+                    }else css=localRules(lang,id);
+                    if(!active||generation!==epoch)return;
+                    const node=document.createElement('style');node.dataset.clgFont=key;node.textContent=css;document.head.append(node);obj={node};
+                }
+                installed.set(key,obj);problems.delete(key);
+                if(document.fonts?.load){
+                    try{const faces=await document.fonts.load('400 16px "'+alias(lang,id)+'"',lang==='zh'?'正文预览':'Good evening.');
+                        if(!faces.length)throw new Error('字体没有对应字形。');
+                    }catch{if(active&&generation===epoch)problems.set(key,'字体不可用，已使用系统备用字体。');}
+                }
+            }catch(e){if(active&&generation===epoch)problems.set(key,id.startsWith('local:')?'本机字体不可用，请重新导入；已使用备用字体。':'字体暂时无法载入，已使用备用字体。');}
+            finally{if(generation===epoch){pending.delete(key);onStatus();}}
+        })();
+        pending.set(key,job);return job;
+    }
+    function apply(raw){
+        active=true;const selected=normalizePair(raw);
+        const signature=JSON.stringify(selected);
+        if(signature===lastSignature)return;
+        lastSignature=signature;
+        for(const lang of ['zh','en'])void ensure(lang,selected[lang]);
+    }
+    function status(raw){
+        const p=normalizePair(raw),out=[];
+        for(const lang of ['zh','en']){const k=lang+':'+p[lang];if(pending.has(k))out.push((lang==='zh'?'中文':'英文')+'字体加载中…');else if(problems.has(k))out.push(problems.get(k));}
+        return [...new Set(out)].join(' ');
+    }
+    function release(){
+        active=false;epoch++;lastSignature='';
+        for(const {node,face} of installed.values()){node?.remove();if(face)document.fonts.delete(face);}
+        installed.clear();pending.clear();problems.clear();
+    }
+    return Object.freeze({choices,normalize,normalizePair,family,list,items,importFile,apply,status,release,remoteRules,intersect,setStatusHandler:fn=>{onStatus=fn;}});
+})();
+
 /* MODULE: profile-model.js */
 /* Pure profile and draft model. No DOM, native controls, storage, or network writes. */
 const CLGProfileModel = (() => {
     const MODES = ['light', 'dark'];
     const TYPE_KEYS = ['quote', 'em', 'strong', 'underline'];
-    const THEME_ICON_KEYS = ['moon', 'sparkle', 'sun', 'flower', 'heart', 'butterfly'];
+    const THEME_ICON_KEYS = Object.freeze([...CLGThemeIcons.keys]);
     const WALLPAPER_FITTINGS = ['cover', 'contain', 'stretch', 'center'];
     const PALETTE_DEFAULT = {
         main:'#F5F5F7', em:'#858D99', quote:'#C0C8D4', underline:'#C0C8D4',
         glass:'#252832', border:'#C0C8D4', reading:'#252832', name:'#F5F5F7',
-        floor:'#858D99', icon:'#C0C8D4', veil:'#252832', surface:'#252832',
+        userName:'#F5F5F7', floor:'#858D99', icon:'#C0C8D4', veil:'#252832', surface:'#252832',
         opacity:.18, borderOpacity:.23, readingOpacity:0, surfaceOpacity:0,
         veilOpacity:0, blur:9, mainOpacity:1, emOpacity:1, quoteOpacity:1, underlineOpacity:1,
     };
@@ -402,6 +648,7 @@ const CLGProfileModel = (() => {
             else if (key === 'blur' && finite(value)) palette.blur = bounded(value,0,30);
             else if (ALPHAS.includes(key) && finite(value)) palette[key] = bounded(value,0,key==='veilOpacity'?.8:['readingOpacity','surfaceOpacity'].includes(key)?.95:1);
         }
+        if (!/^#[\da-f]{6}$/i.test(raw.palette?.userName || '')) palette.userName=palette.name;
         const typography = defaultTypography();
         for (const [key, spec] of Object.entries(SPECS)) {
             const value = raw.typography?.[key];
@@ -421,7 +668,7 @@ const CLGProfileModel = (() => {
             id: mode === 'dark' ? 'clg_b' : 'clg_a',
             name: typeof raw.name === 'string' ? raw.name : (mode==='dark'?'配色 B':'配色 A'),
             themeIcon: THEME_ICON_KEYS.includes(raw.themeIcon) ? raw.themeIcon : (mode==='dark'?'sparkle':'moon'),
-            palette, typography, types, floors:raw.floors !== false,
+            palette, typography, types, fonts:CLGFonts.normalizePair(raw.fonts), floors:raw.floors !== false,
             optics:{
                 enabled:raw.optics?.enabled !== false,
                 soft:finite(raw.optics?.soft)?bounded(raw.optics.soft,0,1):.12,
@@ -461,7 +708,7 @@ const CLGProfileModel = (() => {
             return state();
         }
         function change(section,key,value) {
-            if (!assertEditable() || !['palette','typography','optics','shadow'].includes(section)) return;
+            if (!assertEditable() || !['palette','typography','optics','shadow','fonts'].includes(section)) return;
             if (!Object.hasOwn(draft[selected][section],key)) return;
             const candidate=clone(draft[selected]);
             candidate[section][key]=value;
@@ -693,6 +940,8 @@ const CLGAppearanceCodec = (() => {
             '--clg-optic-soft':String(profile.optics.soft*Math.min(1,p.borderOpacity*1.8)),
             '--clg-optic-depth':String(profile.optics.depth),
             '--clg-text-shadow':shadowValue(profile),
+            '--clg-user-name-color':p.userName,
+            '--clg-font-stack':CLGFonts.family(profile.fonts),
         };
         for(const [key,spec] of Object.entries(CLGProfileModel.SPECS))values[spec[5]]=t[key]+spec[4];
         for(const key of ['name','floor','icon','veil'])values['--clg-'+key+'-color']=p[key];
@@ -729,7 +978,9 @@ const CLGAppearanceCodec = (() => {
         }).filter(Boolean).join('\n');
     }
     function profileCSS(profile,mode) {
-        return ':root{'+Object.entries(variables(profile,mode)).map(([k,v])=>k+':'+v+';').join('')+'}\n'+typeCSS(profile)+'\n'+shadowCSS();
+        return ':root{'+Object.entries(variables(profile,mode)).map(([k,v])=>k+':'+v+';').join('')+'}\n'+typeCSS(profile)+'\n'+shadowCSS()+
+            '\nbody #chat .mes[is_user="true"] .name_text{color:var(--clg-user-name-color,var(--clg-name-color))!important}'+
+            (CLGFonts.family(profile.fonts)==='initial'?'':'\n:root{--mainFontFamily:var(--clg-font-stack)!important}');
     }
     function toTheme(original,profile,mode) {
         const result=CLGProfileModel.clone(original);
@@ -1917,7 +2168,7 @@ const createRefinedUI = (() => {
         quote: { title: '引号对白', alpha: 'quoteOpacity' },
         em: { title: '原文斜体', alpha: 'emOpacity' },
         underline: { title: '下划线文字', alpha: 'underlineOpacity' },
-        name: { title: '角色名称' }, floor: { title: '楼层编号' }, icon: { title: '按钮图标' },
+        name: { title: '角色名' }, userName: { title: '用户名' }, floor: { title: '楼层编号' }, icon: { title: '按钮图标' },
         glass: { title: '玻璃基色', alpha: 'opacity' }, border: { title: '玻璃边缘', alpha: 'borderOpacity' },
         reading: { title: '阅读底色', alpha: 'readingOpacity' }, surface: { title: '面板底色', alpha: 'surfaceOpacity' },
         veil: { title: '背景遮罩颜色', alpha: 'veilOpacity' },
@@ -1979,6 +2230,8 @@ const createRefinedUI = (() => {
         let wallpaperLoadState = 'idle';
         let wallpaperLoadError = '';
         let wallpaperRequest = 0;
+        let fontImportPending=false;
+        let fontTarget=null;
         const view = dialog.ownerDocument?.defaultView || globalThis;
         const ownsMotion = !api.motion;
         let motion = api.motion || (typeof createCLGMotionController === 'function' ? createCLGMotionController({ reducedMotion: () => !!api.reducedMotion?.(), view }) : null);
@@ -1988,7 +2241,7 @@ const createRefinedUI = (() => {
         const profileName = mode => state().profiles[mode]?.name || (mode === 'light' ? '配色 A' : '配色 B');
         const get = id => id ? activePage?.querySelector('#' + id) || dialog.querySelector('#' + id) : null;
         const liveAll = selector => Array.from(dialog.querySelectorAll(selector)).filter(node => !node.closest('.clr-outgoing-layer'));
-        const busy = () => !!state().saving || savePending;
+        const busy = () => !!state().saving || savePending || fontImportPending;
         const chosenIcon = () => CLGThemeIcons.keys.includes(profile().themeIcon) ? profile().themeIcon : state().mode === 'dark' ? 'sparkle' : 'moon';
         const title = key => ({
             home: '外观设置', colors: '文字配色', typography: '文字与排版',
@@ -2078,7 +2331,7 @@ const createRefinedUI = (() => {
             return '<button type="button" class="clr-reset" data-clr-reset="' + section + '">' + html(label) + '</button>';
         }
         function preview() {
-            const floor = (number, name, body) => '<div class="clr-sample"><div class="clr-sample-meta"><span class="clr-sample-floor">#' + number + '</span><span class="clr-sample-name">' + name + '</span></div><div class="clr-sample-body clr-preview-body">' + body + '</div></div>';
+            const floor = (number, name, body) => '<div class="clr-sample" data-clr-sample-role="'+(number===13?'user':'character')+'"><div class="clr-sample-meta"><span class="clr-sample-floor">#' + number + '</span><span class="clr-sample-name">' + name + '</span></div><div class="clr-sample-body clr-preview-body">' + body + '</div></div>';
             return '<details class="clr-preview-card"' + (previewOpen ? ' open' : '') + '><summary><span>预览</span><span class="clr-preview-chevron">' + svg('chevron') + '</span></summary>' +
                 floor(12, 'Character', '<p>正文，<q>“引号内文字”</q></p><p><strong>原文加粗</strong></p>') +
                 floor(13, 'User', '<p><em>原文斜体</em>，<u>下划线文字</u></p>') + '</details>';
@@ -2105,20 +2358,52 @@ const createRefinedUI = (() => {
         function icons() {
             return '<div class="clr-icon-preview-row"><span class="clr-theme-icon-preview" data-clr-icon-preview role="img" aria-label="当前主题按钮图标">' +
                 CLGThemeIcons.svg(chosenIcon()) + '</span></div><div class="clr-icon-grid" role="group" aria-label="主题图标">' +
-                CLGThemeIcons.keys.map(key => '<button type="button" class="clr-icon-choice" data-clr-theme-icon="' + html(key) + '" aria-pressed="' + (key === chosenIcon()) + '">' +
-                    '<span class="clr-icon-choice-glyph" aria-hidden="true">' + CLGThemeIcons.svg(key) + '</span><span>' + html(CLGThemeIcons.labels[key]) +
-                    '</span><span class="clr-icon-check" aria-hidden="true">' + svg('check') + '</span></button>').join('') + '</div>';
+                CLGThemeIcons.keys.map(key => '<button type="button" class="clr-icon-choice" data-clr-theme-icon="' + html(key) + '" aria-label="' + html(CLGThemeIcons.labels[key]) + '" aria-pressed="' + (key === chosenIcon()) + '">' +
+                    '<span class="clr-icon-choice-glyph" aria-hidden="true">' + CLGThemeIcons.svg(key) + '</span><span class="clr-icon-check" aria-hidden="true">' + svg('check') + '</span></button>').join('') + '</div>';
         }
         function colors() {
             return preview() + group(['main', 'quote', 'em', 'underline'].map(colorRow).join(''), '聊天文字') +
-                group(['name', 'floor', 'icon'].map(colorRow).join(''), '名称与界面');
+                group(['name', 'userName', 'floor', 'icon'].map(colorRow).join(''), '名称与界面') +
+                group(rowLink('文字阴影', 'shadow', '', '', shadowSettings().enabled ? '开启' : '关闭')); 
+        }
+        function fontRows() {
+            const rows=['zh','en'].map(lang=>{
+                const value=profile().fonts[lang], id='clr-font-'+lang;
+                return '<div class="clr-control-row"><label for="'+id+'">'+(lang==='zh'?'中文字体':'英文字体')+'</label><select id="'+id+'" data-clr-font="'+lang+'">'+options(CLGFonts.items(lang,value),value)+'</select></div>';
+            }).join('');
+            return group(rows,'字体')+help('预设字体按需加载；导入的字体仅存于当前浏览器。')+'<input id="clr-font-file" type="file" hidden accept=".ttf,.otf,.woff2"><p class="clr-help" id="clr-font-status" role="status" hidden></p>';
+        }
+        function refreshFontOptions(){
+            if(destroyed)return;
+            for(const lang of ['zh','en']){
+                const el=get('clr-font-'+lang);if(!el)continue;
+                const value=profile().fonts[lang];el.innerHTML=options(CLGFonts.items(lang,value),value);
+            }
+            updateFontStatus();
+        }
+        function updateFontStatus(){
+            const el=get('clr-font-status');if(!el)return;
+            const message=fontImportPending?'正在读取字体…':CLGFonts.status(profile().fonts);
+            el.textContent=message;el.hidden=!message;
+        }
+        async function importSelectedFont(el){
+            const target=fontTarget,file=el.files?.[0];fontTarget=null;el.value='';
+            if(!target||!file||fontImportPending)return;
+            fontImportPending=true;localError='';updateLive();
+            try{
+                const result=await CLGFonts.importFile(file);
+                if(!destroyed&&dialog.open&&state().editing&&state().mode===target.mode){
+                    await api.change('fonts',target.lang,result.id);
+                    refreshFontOptions();
+                }
+            }catch(e){notifyError(e);}
+            finally{fontImportPending=false;if(!destroyed)updateLive();}
         }
         function typography() {
-            return preview() + group(typeRange('bodySize') + typeRange('bodyWeight') + typeRange('lineHeight'), '基础排版') +
+            return preview() + fontRows() + group(typeRange('bodySize') + typeRange('bodyWeight'), '基础排版') +
                 group(Object.keys(TYPES).map(key => rowLink(TYPES[key], 'type:' + key, '', key, typeSummary(key))).join(''), '分类文字') +
                 group(rowLink('名称与楼层', 'names', profile().floors ? '显示楼层编号' : '隐藏楼层编号') +
-                    rowLink('间距与对齐', 'spacing', '段落、消息与左右留白') +
-                    rowLink('文字阴影', 'shadow', '', '', shadowSettings().enabled ? '开启' : '关闭'), '更多排版') +
+                    rowLink('间距与对齐', 'spacing', '行间距、段落、消息与左右留白'), '更多排版') +
                 resetButton('typography', '恢复基础排版');
         }
         function names() {
@@ -2127,7 +2412,7 @@ const createRefinedUI = (() => {
                     typeRange('floorSize') + typeRange('floorWeight') + typeRange('nameFloorGap'), '楼层编号');
         }
         function spacing() {
-            return preview() + group(typeRange('paragraphGap') + typeRange('messageGap') + typeRange('letterSpacing'), '间距') +
+            return preview() + group(typeRange('lineHeight') + typeRange('paragraphGap') + typeRange('messageGap') + typeRange('letterSpacing'), '间距') +
                 group(typeRange('sidePadding') + select('typography', 'textStart', '正文起点', [['name', '与角色名对齐'], ['edge', '靠左通栏']]) +
                     select('typography', 'textAlign', '正文对齐', [['left', '左对齐'], ['justify', '两端对齐']]), '留白与对齐') +
                 group(typeRange('contentWidth'), '大屏幕') + help('桌面内容宽度用于宽屏；手机上会以可用屏幕宽度为上限。');
@@ -2340,8 +2625,8 @@ const createRefinedUI = (() => {
                 const snapshot = direction ? snapshotPage(activePage) : null;
                 const revision = ++renderRevision;
                 const previousProgress = dialog.style.getPropertyValue('--clr-title-progress');
-                const profiles = route() === 'home' ? '<div class="clr-profiles" role="group" aria-label="选择外观主题"><button type="button" data-clr-mode="light"></button><button type="button" data-clr-mode="dark"></button></div>' : '';
-                const context = '<div class="clr-context">' + (route() === 'home' ? '<span>正在编辑 ·</span>' : '') + '<strong id="clr-current-name"></strong><span id="clr-dirty"></span></div>';
+                const profiles = ['home','colors','typography','glass'].includes(route()) ? '<div class="clr-profiles" role="group" aria-label="选择外观主题"><button type="button" data-clr-mode="light"></button><button type="button" data-clr-mode="dark"></button></div>' : '';
+                const context = '<div class="clr-context">' + (route() === 'home' ? '<span>正在编辑 ·</span>' : '') + '<strong id="clr-current-name"'+(profiles&&route()!=='home'?' hidden':'')+'></strong><span id="clr-dirty"></span></div>';
                 activePage = undefined;
                 scroll.innerHTML = '<main class="clr-page"><h2 id="clr-page-title" tabindex="-1">' + html(title(route())) + '</h2>' + profiles + context + pageContent() + '</main>';
                 activePage = scroll.querySelector('.clr-page');
@@ -2377,6 +2662,7 @@ const createRefinedUI = (() => {
             const s = state();
             const dirty = !!(s.dirty || s.modeDirty);
             const saving = !!s.saving || savePending;
+            updateFontStatus();
             get('clr-current-name').textContent = profileName(s.mode);
             get('clr-current-name').title = profileName(s.mode);
             get('clr-dirty').textContent = saving ? '保存中…' : dirty ? '未保存' : '';
@@ -2400,11 +2686,11 @@ const createRefinedUI = (() => {
                     ((el.dataset.clrSection === 'shadow' && el.dataset.clrKey !== 'enabled' || el.dataset.clrShadowControl) && !current.shadow?.enabled) ||
                     el.dataset.clrUnavailable === 'true';
                 if (gated) restoreInvalidNumber(el);
-                el.disabled = saving || gated;
+                el.disabled = saving || fontImportPending || gated;
                 if (gated) el.closest('.clr-range-row')?.classList.add('clr-is-disabled');
                 else el.closest('.clr-range-row')?.classList.remove('clr-is-disabled');
             }
-            get('clr-save').disabled = saving || !dirty || !!dialog.querySelector('[aria-invalid="true"]');
+            get('clr-save').disabled = saving || fontImportPending || !dirty || !!dialog.querySelector('[aria-invalid="true"]');
             for (const el of liveAll('[data-clr-theme-icon]')) el.setAttribute('aria-pressed', String(el.dataset.clrThemeIcon === chosenIcon()));
             for (const el of liveAll('[data-clr-icon-preview]')) el.innerHTML = CLGThemeIcons.svg(chosenIcon());
             updatePreview();
@@ -2429,7 +2715,7 @@ const createRefinedUI = (() => {
                 sample.classList.toggle('clr-no-floors', !p.floors);
                 sample.style.color = colorRgba(p.palette.main, p.palette.mainOpacity ?? 1);
                 sample.querySelector('.clr-sample-floor').style.cssText = 'font-size:' + t.floorSize + 'px;font-weight:' + t.floorWeight + ';color:' + hex(p.palette.floor);
-                sample.querySelector('.clr-sample-name').style.cssText = 'font-size:' + t.nameSize + 'px;font-weight:' + t.nameWeight + ';color:' + hex(p.palette.name);
+                sample.querySelector('.clr-sample-name').style.cssText = 'font-size:' + t.nameSize + 'px;font-weight:' + t.nameWeight + ';color:' + hex(sample.dataset.clrSampleRole==='user'?p.palette.userName:p.palette.name);
                 const body = sample.querySelector('.clr-sample-body');
                 body.style.gridColumn = t.textStart === 'edge' || !p.floors ? '1 / -1' : '2';
                 body.style.textAlign = t.textAlign === 'justify' ? 'justify' : 'left';
@@ -2665,6 +2951,14 @@ const createRefinedUI = (() => {
         function handleInput(event) {
             const el = event.target;
             if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement) || busy() || confirmResolve) return;
+            if(event.type==='change'&&el.id==='clr-font-file'){void importSelectedFont(el);return;}
+            if(event.type==='change'&&el.dataset.clrFont){
+                const lang=el.dataset.clrFont;
+                if(el.value==='import'){
+                    fontTarget={lang,mode:state().mode};el.value=profile().fonts[lang];get('clr-font-file')?.click();return;
+                }
+                localError='';invoke(()=>api.change('fonts',lang,el.value));updateLive();return;
+            }
             const immediate = el instanceof HTMLInputElement && ['range', 'text', 'number', 'color'].includes(el.type);
             if (event.type !== (immediate ? 'input' : 'change')) return;
             localError = '';
@@ -2796,6 +3090,7 @@ const createRefinedUI = (() => {
             pageTransition = undefined;
             refreshPending = false;
             stack = [{ route: 'home', scroll: 0 }];
+            void CLGFonts.list().then(refreshFontOptions).catch(()=>{});
             if (!get('clr-save') || abort?.signal.aborted) buildShell();
             render();
             // The host opens the dialog immediately after this method returns.
@@ -2819,7 +3114,7 @@ const createRefinedUI = (() => {
             dialog.classList.remove('clg-refined', 'clr-scrolled');
         }
         buildShell();
-        return { open, refresh, destroy, confirm, showError: notifyError, updateLive, readTypeDefaults };
+        return { open, refresh, destroy, confirm, showError: notifyError, updateLive, readTypeDefaults, updateFontStatus };
     }
     return createRefinedUI;
 })();
@@ -3412,7 +3707,7 @@ function createCLGWallpaperController({context, document:doc=globalThis.document
 
 
 /* MODULE: core.js */
-/* Clear Liquid Glass 2.2 · integrated runtime. */
+/* Clear Liquid Glass 2.3 · integrated runtime. */
 const CLG_KEY = 'clear_liquid_glass';
 const CLG_NATIVE = [
     ['ai-config-button','生成设置','sliders'],
@@ -3662,6 +3957,7 @@ function clgUpdateThemeIcon(profile,mode) {
 function clgRender(profile,mode) {
     if(!clgActive||!clgRenderer||!clgRenderThemes?.[mode])return;
     clgRenderer.render({profile,mode,theme:clgRenderThemes[mode]});
+    CLGFonts.apply(profile.fonts);
     clgWallpaper.render({profile,mode});
     clgPlatform.updateMode(mode);clgUpdateThemeIcon(profile,mode);
 }
@@ -3691,6 +3987,7 @@ function clgDeactivate({invalidate=true}={}) {
     clgPlatform.stop();clgHome.stop();
     clgWallpaper.release();
     clgRenderer?.release();clgRenderer=null;
+    CLGFonts.release();
     if(clgViews)clgViews.toolbar.hidden=true;
     document.querySelectorAll('.clg-panel-toolbar').forEach(el=>el.remove());
     document.querySelectorAll('.clg-native-proxy').forEach(el=>el.classList.remove('clg-native-proxy'));
@@ -3775,7 +4072,7 @@ async function clgInitialize({forceEnable=false}={}) {
         clgModel=CLGProfileModel.create({profiles,mode,onPreview:clgRender,onCommit:clgCommitProfiles});
         clgNativeNeedsRefresh=false;
         clgConflict='';clgStatus='';clgCommittedRevision=legacy.refined?.revision;
-        clgViews.status.textContent='Clear Liquid Glass 2.2';clgSetEntries(true);
+        clgViews.status.textContent='Clear Liquid Glass 2.3';clgSetEntries(true);
         clgAttachNativeListeners();
         if(legacy.enabled===false&&!forceEnable)return;
         clgRenderer=createCLGRenderer({context:clgContext,onExternalChange:clgExternalChange});
@@ -4106,7 +4403,7 @@ function clgMakeUI() {
     prompt.innerHTML='<h2 id="clg-unsaved-title">保存外观修改？</h2><p>本次修改尚未保存。</p><button type="button" data-clg-choice="save">保存修改</button><button type="button" data-clg-choice="discard">放弃修改</button><button type="button" data-clg-choice="stay">继续编辑</button>';
     const notice=document.createElement('div');notice.id='clg-notice';notice.className='clg-ui';notice.setAttribute('role','status');notice.hidden=true;
     const entry=document.createElement('div');entry.id='clg-extension-settings';entry.className='clg-extension-entry';
-    entry.innerHTML='<b>Clear Liquid Glass 2.2</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
+    entry.innerHTML='<b>Clear Liquid Glass 2.3</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
     const host=clgId('extensions_settings2')||clgId('extensions_settings')||clgId('rm_extensions_block');
     if(!host)throw new Error('没有找到扩展设置容器。');
     host.append(entry);
@@ -4117,6 +4414,7 @@ function clgMakeUI() {
     clgViews={toolbar,menuButton,title,themeButton,menu,appearance,prompt,notice,entry,fallback,
         status:clgId('clg-runtime-status'),settingsEntry:clgId('clg-settings-entry'),fallbackEntry:clgId('clg-user-appearance-button')};
     const editingAction=fn=>(...args)=>{clgStatus='';if(clgConflict)throw new Error(clgConflict);return fn(...args);};
+    CLGFonts.setStatusHandler(()=>clgUI?.updateFontStatus());
     clgUI=createRefinedUI(appearance,{motion:clgMotion,getState:clgState,change:editingAction((...a)=>clgModel.change(...a)),
         changeType:editingAction((...a)=>clgModel.changeType(...a)),rename:editingAction(name=>clgModel.rename(name)),
         setFloors:editingAction(value=>clgModel.setFloors(value)),setIcon:editingAction(value=>clgModel.setIcon(value)),

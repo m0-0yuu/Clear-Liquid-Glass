@@ -459,9 +459,9 @@ body.no-mesIDDisplay .clg-preview-name, body.no-mesIDDisplay .clg-preview-body {
 #clg-appearance-dialog.clg-refined .clr-theme-icon-preview svg { width: 22px; height: 22px; }
 #clg-appearance-dialog.clg-refined .clr-icon-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    padding: 12px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+    padding: 8px;
     border: .5px solid var(--clr-line);
     border-radius: 26px;
     background: var(--clr-fill);
@@ -473,17 +473,17 @@ body.no-mesIDDisplay .clg-preview-name, body.no-mesIDDisplay .clg-preview-body {
     align-items: center;
     justify-content: center;
     gap: 10px;
-    min-height: 112px;
-    padding: 16px 12px;
+    min-height: 54px;
+    padding: 8px 3px;
     border: .5px solid transparent;
-    border-radius: 20px;
+    border-radius: 14px;
     font-size: 16px;
 }
 #clg-appearance-dialog.clg-refined .clr-icon-choice-glyph {
     display: flex;
     color: var(--clg-icon-color, currentColor);
 }
-#clg-appearance-dialog.clg-refined .clr-icon-choice-glyph svg { width: 32px; height: 32px; }
+#clg-appearance-dialog.clg-refined .clr-icon-choice-glyph svg { width: 24px; height: 24px; }
 #clg-appearance-dialog.clg-refined .clr-icon-choice[aria-pressed="true"] {
     border-color: var(--SmartThemeBorderColor, var(--clr-line));
     background: linear-gradient(140deg, rgb(255 255 255 / .10), transparent 75%), rgb(255 255 255 / .045);
@@ -493,15 +493,15 @@ body.no-mesIDDisplay .clg-preview-name, body.no-mesIDDisplay .clg-preview-body {
     position: absolute;
     display: none;
     place-items: center;
-    top: 9px;
-    right: 9px;
-    width: 20px;
-    height: 20px;
+    top: 4px;
+    right: 4px;
+    width: 13px;
+    height: 13px;
     border-radius: 50%;
     background: rgb(255 255 255 / .88);
     color: #252832;
 }
-#clg-appearance-dialog.clg-refined .clr-icon-check svg { width: 13px; height: 13px; stroke-width: 2; }
+#clg-appearance-dialog.clg-refined .clr-icon-check svg { width: 9px; height: 9px; stroke-width: 2; }
 #clg-appearance-dialog.clg-refined .clr-icon-choice[aria-pressed="true"] .clr-icon-check { display: grid; }
 #clg-appearance-dialog.clg-refined .clr-chevron { display: flex; flex: 0 0 13px; opacity: .65; }
 #clg-appearance-dialog.clg-refined .clr-chevron svg { width: 13px; height: 17px; }
@@ -2023,3 +2023,9 @@ body.clg-enhanced.clg-refined-runtime.clg-motion-reduced #dialogue_del_mes > .me
     visibility: hidden !important;
 }
 #clg-appearance-dialog.clg-refined :is(.clr-sample-name,.clr-sample-floor) { align-self: start; line-height: max(22px, calc(var(--clr-preview-name-size) * 1.5), calc(var(--clr-preview-floor-size) * 1.5)); }
+
+/* Clear 2.3: language-scoped font stack, preserving native icon fonts. */
+body.clg-refined-runtime .clg-ui { font-family: var(--clg-font-stack, -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif); }
+body.clg-refined-runtime #clg-appearance-dialog.clg-refined { font-family: var(--clg-font-stack, -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif); }
+#clg-appearance-dialog.clg-refined select[data-clr-font] { width: 100%; max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+#clg-appearance-dialog.clg-refined input#clr-font-file[hidden], #clg-appearance-dialog.clg-refined #clr-font-status[hidden], #clg-appearance-dialog.clg-refined #clr-current-name[hidden] { display:none!important; }
