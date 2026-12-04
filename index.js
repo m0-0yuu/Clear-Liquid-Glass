@@ -66,6 +66,24 @@ function createPlatformController() {
     let originalMetaContent = null;
     let originalMetaMedia = null;
     let lastMetaContent = null;
+    let menuPaintObserver;
+    const observedPanels = new Set();
+    function trackMenuPanels() {
+        if (!menuPaintObserver) return;
+        const panels = new Set([document.querySelector('#options .options-content'),
+            document.getElementById('extensionsMenu')].filter(Boolean));
+        for (const panel of observedPanels) {
+            if (panels.has(panel)) continue;
+            menuPaintObserver.unobserve(panel);
+            panel.removeAttribute('data-clg-menu-content-ready');
+            observedPanels.delete(panel);
+        }
+        for (const panel of panels) {
+            if (observedPanels.has(panel)) continue;
+            observedPanels.add(panel);
+            menuPaintObserver.observe(panel);
+        }
+    }
     let knownComposer = null;
     let knownToolbar = null;
     let standaloneQuery;
@@ -93,45 +111,6 @@ function createPlatformController() {
             frame = 0;
             if (active) measure();
         });
-    }
-
-    // Arm before the native button takes focus. Keep the menu measurable so
-    // Popper and the existing anchor controller can finish their normal work.
-    let revealFrame = 0;
-    function endMenuTransition() {
-        if (revealFrame) window.cancelAnimationFrame(revealFrame);
-        revealFrame = 0;
-        setClass('clg-menu-settling', false);
-    }
-    function onMenuPress(event) {
-        if (!document.body.classList.contains('clg-keyboard-open') ||
-            !event.target.closest?.('#options_button, #extensionsMenuButton')) return;
-        endMenuTransition();
-        setClass('clg-menu-settling', true);
-        const start = performance.now();
-        const initialHeight = viewportGeometry().height;
-        const menuId = event.target.closest('#options_button') ? 'options' : 'extensionsMenu';
-        let previous = null;
-        let stableFrames = 0;
-        function check(now) {
-            revealFrame = 0;
-            const menu = document.getElementById(menuId);
-            const panel = menuId === 'options' ? menu?.querySelector('.options-content') : menu;
-            const rect = panel?.getBoundingClientRect();
-            const viewport = viewportGeometry();
-            const current = rect && [rect.top, rect.height, viewport.top, viewport.height];
-            const stable = current && previous && current.every((v, i) => Math.abs(v - previous[i]) < 1);
-            stableFrames = stable && rect.height >= 36 ? stableFrames + 1 : 0;
-            previous = current;
-            // A floating keyboard, cancelled tap or long press may produce no
-            // viewport growth. Always hand visibility back to the native menu.
-            if ((viewport.height > initialHeight + 1 && stableFrames >= 2) || now - start >= 550) {
-                endMenuTransition();
-            } else {
-                revealFrame = window.requestAnimationFrame(check);
-            }
-        }
-        revealFrame = window.requestAnimationFrame(check);
     }
 
     function observeNativeElements() {
@@ -165,6 +144,7 @@ function createPlatformController() {
     function measure() {
         if (!active || !probe?.isConnected) return;
         observeNativeElements();
+        trackMenuPanels();
         const viewport = viewportGeometry();
         const safeStyle = getComputedStyle(probe);
         const safe = {
@@ -205,6 +185,7 @@ function createPlatformController() {
         const anchorY = clamp((composerRect?.top ?? viewportBottom - safe.bottom - 54) - 8,
             viewport.top + 8, viewportBottom - 8);
         const maxHeight = Math.max(0, anchorY - topLimit);
+        setClass('clg-menu-no-room', maxHeight < 32);
         const minLeft = viewport.left + safe.left + 10;
         const rightEdge = viewport.left + viewport.width - safe.right - 10;
         const width = Math.max(0, Math.min(230, rightEdge - minLeft));
@@ -272,13 +253,21 @@ function createPlatformController() {
         });
         observer.observe(document.body, { childList: true });
         if (window.ResizeObserver) resizeObserver = new ResizeObserver(schedule);
+        if (window.ResizeObserver) {
+            menuPaintObserver = new ResizeObserver(entries => {
+                for (const entry of entries) {
+                    if (observedPanels.has(entry.target))
+                        entry.target.toggleAttribute('data-clg-menu-content-ready', entry.contentRect.height >= 18);
+                }
+            });
+            setClass('clg-measure-menu-content', true);
+        }
         standaloneQuery = window.matchMedia?.('(display-mode: standalone)');
         standaloneQuery?.addEventListener?.('change', schedule);
         window.addEventListener('resize', schedule, { passive: true });
         window.addEventListener('orientationchange', schedule, { passive: true });
         window.visualViewport?.addEventListener('resize', schedule, { passive: true });
         window.visualViewport?.addEventListener('scroll', schedule, { passive: true });
-        document.addEventListener('pointerdown', onMenuPress, true);
         document.addEventListener('focusin', schedule);
         document.addEventListener('focusout', schedule);
         document.addEventListener('click', schedule, true);
@@ -293,14 +282,16 @@ function createPlatformController() {
         frame = 0;
         observer?.disconnect();
         resizeObserver?.disconnect();
+        menuPaintObserver?.disconnect();
+        menuPaintObserver = null;
+        for (const panel of observedPanels) panel.removeAttribute('data-clg-menu-content-ready');
+        observedPanels.clear();
         observer = resizeObserver = null;
         standaloneQuery?.removeEventListener?.('change', schedule);
         window.removeEventListener('resize', schedule);
         window.removeEventListener('orientationchange', schedule);
         window.visualViewport?.removeEventListener('resize', schedule);
         window.visualViewport?.removeEventListener('scroll', schedule);
-        document.removeEventListener('pointerdown', onMenuPress, true);
-        endMenuTransition();
         document.removeEventListener('focusin', schedule);
         document.removeEventListener('focusout', schedule);
         document.removeEventListener('click', schedule, true);

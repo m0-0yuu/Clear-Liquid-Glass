@@ -2040,7 +2040,8 @@ body.clg-enhanced :is(.clg-ui svg, .clg-menu-icon, .clg-icon-button svg, .clr-ro
     color: var(--clg-button-icon-color, currentColor);
 }
 
-body.clg-platform-active.clg-menu-settling :is(#options, #extensionsMenu) {
-    opacity: 0 !important;
-    pointer-events: none !important;
+/* A border and 7px padding can still paint when the content box is empty. */
+body.clg-platform-active.clg-menu-no-room :is(#options, #extensionsMenu),
+body.clg-platform-active.clg-measure-menu-content :is(#options .options-content, #extensionsMenu):not([data-clg-menu-content-ready]) {
+    visibility: hidden !important;
 }
