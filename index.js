@@ -95,6 +95,45 @@ function createPlatformController() {
         });
     }
 
+    // Arm before the native button takes focus. Keep the menu measurable so
+    // Popper and the existing anchor controller can finish their normal work.
+    let revealFrame = 0;
+    function endMenuTransition() {
+        if (revealFrame) window.cancelAnimationFrame(revealFrame);
+        revealFrame = 0;
+        setClass('clg-menu-settling', false);
+    }
+    function onMenuPress(event) {
+        if (!document.body.classList.contains('clg-keyboard-open') ||
+            !event.target.closest?.('#options_button, #extensionsMenuButton')) return;
+        endMenuTransition();
+        setClass('clg-menu-settling', true);
+        const start = performance.now();
+        const initialHeight = viewportGeometry().height;
+        const menuId = event.target.closest('#options_button') ? 'options' : 'extensionsMenu';
+        let previous = null;
+        let stableFrames = 0;
+        function check(now) {
+            revealFrame = 0;
+            const menu = document.getElementById(menuId);
+            const panel = menuId === 'options' ? menu?.querySelector('.options-content') : menu;
+            const rect = panel?.getBoundingClientRect();
+            const viewport = viewportGeometry();
+            const current = rect && [rect.top, rect.height, viewport.top, viewport.height];
+            const stable = current && previous && current.every((v, i) => Math.abs(v - previous[i]) < 1);
+            stableFrames = stable && rect.height >= 36 ? stableFrames + 1 : 0;
+            previous = current;
+            // A floating keyboard, cancelled tap or long press may produce no
+            // viewport growth. Always hand visibility back to the native menu.
+            if ((viewport.height > initialHeight + 1 && stableFrames >= 2) || now - start >= 550) {
+                endMenuTransition();
+            } else {
+                revealFrame = window.requestAnimationFrame(check);
+            }
+        }
+        revealFrame = window.requestAnimationFrame(check);
+    }
+
     function observeNativeElements() {
         const composer = document.getElementById('send_form');
         const toolbar = document.getElementById('clg-toolbar');
@@ -239,6 +278,7 @@ function createPlatformController() {
         window.addEventListener('orientationchange', schedule, { passive: true });
         window.visualViewport?.addEventListener('resize', schedule, { passive: true });
         window.visualViewport?.addEventListener('scroll', schedule, { passive: true });
+        document.addEventListener('pointerdown', onMenuPress, true);
         document.addEventListener('focusin', schedule);
         document.addEventListener('focusout', schedule);
         document.addEventListener('click', schedule, true);
@@ -259,6 +299,8 @@ function createPlatformController() {
         window.removeEventListener('orientationchange', schedule);
         window.visualViewport?.removeEventListener('resize', schedule);
         window.visualViewport?.removeEventListener('scroll', schedule);
+        document.removeEventListener('pointerdown', onMenuPress, true);
+        endMenuTransition();
         document.removeEventListener('focusin', schedule);
         document.removeEventListener('focusout', schedule);
         document.removeEventListener('click', schedule, true);

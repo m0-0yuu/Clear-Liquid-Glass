@@ -2039,3 +2039,8 @@ body.clg-enhanced :is(.clg-ui svg, .clg-menu-icon, .clg-icon-button svg, .clr-ro
     --clg-icon-color: var(--clg-button-icon-color);
     color: var(--clg-button-icon-color, currentColor);
 }
+
+body.clg-platform-active.clg-menu-settling :is(#options, #extensionsMenu) {
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
