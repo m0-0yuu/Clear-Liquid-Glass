@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 2.3 · integrated appearance and manual-save runtime.
+/* Clear Liquid Glass 2.4.3 · integrated appearance and manual-save runtime.
  * Build: 2026-12-03. Existing A/B theme JSON are retained.
  */
 /* MODULE: platform-controller.js */
@@ -152,6 +152,20 @@ function createPlatformController() {
         document.body.classList.toggle(name, enabled);
     }
 
+    function writeViewport(viewport) {
+        setProperty('--clg-viewport-height', pixels(viewport.height));
+        setProperty('--clg-viewport-width', pixels(viewport.width));
+        setProperty('--clg-viewport-top', pixels(viewport.top));
+        setProperty('--clg-viewport-left', pixels(viewport.left));
+    }
+
+    function onVisualViewportChange() {
+        // Update the chat bounds in this event, before the deferred layout pass.
+        if (!active) return;
+        writeViewport(viewportGeometry());
+        schedule();
+    }
+
     function schedule() {
         if (!active || frame) return;
         frame = window.requestAnimationFrame(() => {
@@ -209,10 +223,7 @@ function createPlatformController() {
         const heightReduction = Math.max(0, lastUnfocusedHeight - viewport.height);
         const keyboardOpen = editing && Math.max(viewport.inset, heightReduction) > 80;
 
-        setProperty('--clg-viewport-height', pixels(viewport.height));
-        setProperty('--clg-viewport-width', pixels(viewport.width));
-        setProperty('--clg-viewport-top', pixels(viewport.top));
-        setProperty('--clg-viewport-left', pixels(viewport.left));
+        writeViewport(viewport);
         // Only the actual layout-to-visual viewport gap belongs in a fixed
         // dialog's bottom offset. heightReduction detects a keyboard even when
         // the browser resizes both viewports, but adding it there would move
@@ -314,8 +325,8 @@ function createPlatformController() {
         standaloneQuery?.addEventListener?.('change', schedule);
         window.addEventListener('resize', schedule, { passive: true });
         window.addEventListener('orientationchange', schedule, { passive: true });
-        window.visualViewport?.addEventListener('resize', schedule, { passive: true });
-        window.visualViewport?.addEventListener('scroll', schedule, { passive: true });
+        window.visualViewport?.addEventListener('resize', onVisualViewportChange, { passive: true });
+        window.visualViewport?.addEventListener('scroll', onVisualViewportChange, { passive: true });
         document.addEventListener('pointerdown', onMenuPress, true);
         document.addEventListener('focusin', schedule);
         document.addEventListener('focusout', schedule);
@@ -339,8 +350,8 @@ function createPlatformController() {
         standaloneQuery?.removeEventListener?.('change', schedule);
         window.removeEventListener('resize', schedule);
         window.removeEventListener('orientationchange', schedule);
-        window.visualViewport?.removeEventListener('resize', schedule);
-        window.visualViewport?.removeEventListener('scroll', schedule);
+        window.visualViewport?.removeEventListener('resize', onVisualViewportChange);
+        window.visualViewport?.removeEventListener('scroll', onVisualViewportChange);
         document.removeEventListener('pointerdown', onMenuPress, true);
         releaseMenu();
         document.removeEventListener('focusin', schedule);
@@ -3800,7 +3811,7 @@ function createCLGWallpaperController({context, document:doc=globalThis.document
 
 
 /* MODULE: core.js */
-/* Clear Liquid Glass 2.3 · integrated runtime. */
+/* Clear Liquid Glass 2.4.3 · integrated runtime. */
 const CLG_KEY = 'clear_liquid_glass';
 const CLG_NATIVE = [
     ['ai-config-button','生成设置','sliders'],
@@ -4165,7 +4176,7 @@ async function clgInitialize({forceEnable=false}={}) {
         clgModel=CLGProfileModel.create({profiles,mode,onPreview:clgRender,onCommit:clgCommitProfiles});
         clgNativeNeedsRefresh=false;
         clgConflict='';clgStatus='';clgCommittedRevision=legacy.refined?.revision;
-        clgViews.status.textContent='Clear Liquid Glass 2.3';clgSetEntries(true);
+        clgViews.status.textContent='Clear Liquid Glass 2.4.3';clgSetEntries(true);
         clgAttachNativeListeners();
         if(legacy.enabled===false&&!forceEnable)return;
         clgRenderer=createCLGRenderer({context:clgContext,onExternalChange:clgExternalChange});
@@ -4496,7 +4507,7 @@ function clgMakeUI() {
     prompt.innerHTML='<h2 id="clg-unsaved-title">保存外观修改？</h2><p>本次修改尚未保存。</p><button type="button" data-clg-choice="save">保存修改</button><button type="button" data-clg-choice="discard">放弃修改</button><button type="button" data-clg-choice="stay">继续编辑</button>';
     const notice=document.createElement('div');notice.id='clg-notice';notice.className='clg-ui';notice.setAttribute('role','status');notice.hidden=true;
     const entry=document.createElement('div');entry.id='clg-extension-settings';entry.className='clg-extension-entry';
-    entry.innerHTML='<b>Clear Liquid Glass 2.3</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
+    entry.innerHTML='<b>Clear Liquid Glass 2.4.3</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
     const host=clgId('extensions_settings2')||clgId('extensions_settings')||clgId('rm_extensions_block');
     if(!host)throw new Error('没有找到扩展设置容器。');
     host.append(entry);
