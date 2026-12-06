@@ -2045,3 +2045,14 @@ body.clg-platform-active.clg-menu-no-room :is(#options, #extensionsMenu),
 body.clg-platform-active.clg-measure-menu-content :is(#options .options-content, #extensionsMenu):not([data-clg-menu-content-ready]) {
     visibility: hidden !important;
 }
+
+/* Keep native opening and dismissal active while the composer settles. */
+body.clg-platform-active.clg-wait-options #options,
+body.clg-platform-active.clg-wait-extensions #extensionsMenu {
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+
+body.clg-platform-active #send_form :is(#options_button, #extensionsMenuButton):active {
+    opacity: .72;
+}

@@ -94,6 +94,53 @@ function createPlatformController() {
     const lastRootValues = new Map();
     const bodyClassesBefore = new Map();
 
+    let pendingMenu = null;
+
+    function releaseMenu() {
+        if (!pendingMenu) return;
+        setClass('clg-wait-' + pendingMenu.name, false);
+        pendingMenu = null;
+    }
+
+    function onMenuPress(event) {
+        if (!(event.target instanceof Element)) return;
+        const definition = MENU_DEFINITIONS.find(item => event.target.closest('#' + item.button));
+        if (!definition) {
+            releaseMenu();
+            return;
+        }
+        const viewport = viewportGeometry();
+        if (!knownComposer?.contains(document.activeElement) || !isEditable(document.activeElement)
+            || Math.max(viewport.inset, lastUnfocusedHeight - viewport.height) <= 80) return;
+        releaseMenu();
+        const now = performance.now();
+        pendingMenu = {
+            name: definition.name,
+            fullHeight: Math.max(lastUnfocusedHeight, viewport.height + viewport.top + viewport.inset),
+            deadline: now + 700,
+            previous: null,
+            stableSince: now,
+        };
+        setClass('clg-wait-' + definition.name, true);
+        schedule();
+    }
+
+    function updateMenuReveal(viewport, anchorY, maxHeight) {
+        if (!pendingMenu) return;
+        const now = performance.now();
+        const geometry = [viewport.height, viewport.top, anchorY, maxHeight];
+        if (!pendingMenu.previous || geometry.some((v, i) => Math.abs(v - pendingMenu.previous[i]) > 0.5)) {
+            pendingMenu.previous = geometry;
+            pendingMenu.stableSince = now;
+        }
+        const recovered = viewport.height >= pendingMenu.fullHeight - 4;
+        if ((recovered && now - pendingMenu.stableSince >= 32) || now >= pendingMenu.deadline) {
+            releaseMenu();
+        } else {
+            schedule();
+        }
+    }
+
     function setProperty(name, value) {
         const style = document.documentElement.style;
         if (style.getPropertyValue(name) !== value) style.setProperty(name, value);
@@ -200,6 +247,7 @@ function createPlatformController() {
             setProperty(`${prefix}-max-height`, pixels(maxHeight));
             setProperty(`${prefix}-width`, pixels(width));
         }
+        updateMenuReveal(viewport, anchorY, maxHeight);
     }
 
     function syncChromeColor() {
@@ -268,6 +316,7 @@ function createPlatformController() {
         window.addEventListener('orientationchange', schedule, { passive: true });
         window.visualViewport?.addEventListener('resize', schedule, { passive: true });
         window.visualViewport?.addEventListener('scroll', schedule, { passive: true });
+        document.addEventListener('pointerdown', onMenuPress, true);
         document.addEventListener('focusin', schedule);
         document.addEventListener('focusout', schedule);
         document.addEventListener('click', schedule, true);
@@ -292,6 +341,8 @@ function createPlatformController() {
         window.removeEventListener('orientationchange', schedule);
         window.visualViewport?.removeEventListener('resize', schedule);
         window.visualViewport?.removeEventListener('scroll', schedule);
+        document.removeEventListener('pointerdown', onMenuPress, true);
+        releaseMenu();
         document.removeEventListener('focusin', schedule);
         document.removeEventListener('focusout', schedule);
         document.removeEventListener('click', schedule, true);
