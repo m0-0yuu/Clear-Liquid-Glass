@@ -2077,15 +2077,7 @@ body.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #shel
 
 /* Filter the pixels behind the form, leaving its editable content sharp. */
 body.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #form_sheld #send_form {
-    --clg-composer-frost: blur(calc(6px + var(--SmartThemeBlurStrength, 10px))) saturate(110%);
-    background-color: rgb(24 25 28 / 84%) !important;
-    background-image: linear-gradient(var(--SmartThemeBlurTintColor, transparent), var(--SmartThemeBlurTintColor, transparent)) !important;
+    --clg-composer-frost: blur(calc(6px + var(--SmartThemeBlurStrength, 10px))) saturate(135%);
     -webkit-backdrop-filter: var(--clg-composer-frost) !important;
     backdrop-filter: var(--clg-composer-frost) !important;
-}
-
-@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    body.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #form_sheld #send_form {
-        background-color: rgb(24 25 28 / 54%) !important;
-    }
 }
