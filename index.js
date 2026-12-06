@@ -1,6 +1,137 @@
-/* Clear Liquid Glass 2.5.1 · integrated appearance and manual-save runtime.
- * Build: 2026-12-03. Existing A/B theme JSON are retained.
+/* Clear Liquid Glass 2.6.0 · integrated appearance and manual-save runtime.
+ * Build: 2026-12-06. Existing A/B theme JSON are retained.
  */
+/* MODULE: rim-refraction.js
+ * Filter the sources below the glass. The scrollport supplies live glyphs,
+ * so scrolling requires no DOM copies, text measurement or scroll handler.
+ */
+function createCLGRimLens() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const layers = new Map();
+    let svg, mapKey, mapUrl;
+
+    function svgNode(tag, attributes, parent) {
+        const el = document.createElementNS(ns, tag);
+        for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);
+        parent.appendChild(el);
+        return el;
+    }
+
+    function makeMap(w, h, r) {
+        // Red and green encode the local surface normal. Alpha selects the
+        // curved band, leaving pixels on either side entirely untouched.
+        const canvas = document.createElement('canvas');
+        const resolution = Math.min(1, 1024 / w, 640 / h);
+        canvas.width = Math.max(1, Math.round(w * resolution));
+        canvas.height = Math.max(1, Math.round(h * resolution));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return '';
+        const image = ctx.createImageData(canvas.width, canvas.height);
+        const band = Math.min(13, r);
+        for (let y = 0; y < canvas.height; ++y) {
+            const py = (y + .5) * h / canvas.height - h / 2;
+            const dy = py - Math.max(r - h / 2, Math.min(py, h / 2 - r));
+            for (let x = 0; x < canvas.width; ++x) {
+                const px = (x + .5) * w / canvas.width - w / 2;
+                const dx = px - Math.max(r - w / 2, Math.min(px, w / 2 - r));
+                if (!dx && !dy) continue;
+                const length = Math.hypot(dx, dy);
+                const depth = r - length;
+                if (depth < 0 || depth >= band) continue;
+                const bend = Math.sin(Math.PI * depth / band);
+                const i = (y * canvas.width + x) * 4;
+                image.data[i] = 127.5 + 127.5 * bend * dx / length;
+                image.data[i + 1] = 127.5 + 127.5 * bend * dy / length;
+                image.data[i + 3] = 255;
+            }
+        }
+        ctx.putImageData(image, 0, 0);
+        return canvas.toDataURL('image/png');
+    }
+
+    function remove(key) {
+        const layer = layers.get(key);
+        if (!layer) return;
+        layer.source.classList.remove('clg-rim-source');
+        layer.source.style.removeProperty('--clg-rim-filter');
+        if (layer.mirror) layer.source.remove();
+        layer.filter.remove();
+        layers.delete(key);
+    }
+
+    function release() {
+        for (const key of layers.keys()) remove(key);
+        svg?.remove();
+        svg = mapKey = mapUrl = null;
+    }
+
+    function bind(key, host, mirror) {
+        if (!svg) {
+            svg = svgNode('svg', {width:0, height:0, 'aria-hidden':'true', focusable:'false', class:'clg-optical-defs'}, document.body);
+        }
+        const source = mirror ? document.createElement('div') : host;
+        if (mirror) {
+            source.className = 'clg-rim-wallpaper';
+            source.setAttribute('aria-hidden', 'true');
+            host.prepend(source);
+        }
+        const filter = svgNode('filter', {id:'clg-rim-' + key, x:'0%', y:'0%', width:'100%', height:'100%',
+            primitiveUnits:'userSpaceOnUse', 'color-interpolation-filters':'sRGB'}, svg);
+        const image = svgNode('feImage', {result:'rim', preserveAspectRatio:'none'}, filter);
+        const warp = svgNode('feDisplacementMap', {in:'SourceGraphic', in2:'rim', xChannelSelector:'R', yChannelSelector:'G', result:'shifted'}, filter);
+        svgNode('feComposite', {in:'shifted', in2:'rim', operator:'in', result:'edge'}, filter);
+        if (!mirror) {
+            svgNode('feComposite', {in:'SourceGraphic', in2:'rim', operator:'out', result:'flat'}, filter);
+            const merge = svgNode('feMerge', {}, filter);
+            svgNode('feMergeNode', {in:'flat'}, merge);
+            svgNode('feMergeNode', {in:'edge'}, merge);
+        }
+        // Define the fragment at the document, not at the external CSS URL.
+        source.style.setProperty('--clg-rim-filter', 'url("#clg-rim-' + key + '")');
+        source.classList.add('clg-rim-source');
+        const layer = {source, host, mirror, filter, image, warp, geometry:'', url:''};
+        layers.set(key, layer);
+        return layer;
+    }
+
+    function render(target, rect, strength, sources) {
+        if (!target || !strength || !rect?.width || !rect.height) { release(); return; }
+        const w = Math.round(rect.width), h = Math.round(rect.height);
+        const r = Math.min(w / 2, h / 2, parseFloat(getComputedStyle(target).borderTopLeftRadius) || 0);
+        if (r < 1) { release(); return; }
+        const shape = [w,h,r].join('/');
+        if (mapKey !== shape) {
+            mapUrl = makeMap(w,h,r);
+            mapKey = shape;
+        }
+        if (!mapUrl) { release(); return; }
+        for (const [key, host, mirror] of sources) {
+            let layer = layers.get(key);
+            if (!host || layer?.host !== host || !layer?.source.isConnected) {
+                remove(key);
+                if (!host) continue;
+                layer = bind(key, host, mirror);
+            }
+            const sourceRect = layer.source.getBoundingClientRect();
+            const x = Math.round(rect.left - sourceRect.left);
+            const y = Math.round(rect.top - sourceRect.top);
+            const geometry = [x,y,w,h,strength].join('/');
+            if (layer.geometry !== geometry) {
+                for (const el of [layer.image,layer.warp]) {
+                    for (const [attr, v] of Object.entries({x,y,width:w,height:h})) el.setAttribute(attr,v);
+                }
+                layer.warp.setAttribute('scale', String(32 * strength));
+                layer.geometry = geometry;
+            }
+            if (layer.url !== mapUrl) {
+                layer.image.setAttributeNS('http://www.w3.org/1999/xlink','xlink:href',mapUrl);
+                layer.url = mapUrl;
+            }
+        }
+    }
+    return { render, release };
+}
+
 /* MODULE: platform-controller.js */
 const createPlatformController = (() => {
 /*
@@ -88,6 +219,9 @@ function createPlatformController() {
     let knownComposer = null;
     let knownToolbar = null;
     let knownFormShell = null;
+    let rimStrength = 0;
+    const composerLens = createCLGRimLens();
+    const sampleLens = createCLGRimLens();
     let standaloneQuery;
     let lastUnfocusedHeight = 0;
     let lastWidth = 0;
@@ -268,6 +402,16 @@ function createPlatformController() {
             setProperty(`${prefix}-max-height`, pixels(maxHeight));
             setProperty(`${prefix}-width`, pixels(width));
         }
+        const overlapping = !document.body.matches('.movingUI, .clg-home-screen');
+        composerLens.render(knownComposer, composerRect, overlapping ? rimStrength : 0, [
+            ['chat', document.getElementById('chat'), false],
+            ['bg1', document.getElementById('bg1'), true],
+            ['bg2', document.getElementById('bg2'), true],
+        ]);
+        const tile = document.querySelector('#clg-appearance-dialog[open] #clg-settings-scroll .clr-material-tile');
+        sampleLens.render(tile, tile?.getBoundingClientRect(), rimStrength, [
+            ['sample', tile?.parentElement.querySelector('.clg-sample-scene'), false],
+        ]);
         updateMenuReveal(viewport, anchorY, maxHeight);
     }
 
@@ -370,6 +514,8 @@ function createPlatformController() {
         document.removeEventListener('visibilitychange', schedule);
         probe?.remove();
         probe = null;
+        composerLens.release();
+        sampleLens.release();
         knownComposer = knownToolbar = knownFormShell = null;
         menus.clear();
         for (const [name, wasPresent] of bodyClassesBefore) document.body.classList.toggle(name, wasPresent);
@@ -399,7 +545,7 @@ function createPlatformController() {
         lastUnfocusedHeight = lastWidth = 0;
     }
 
-    return Object.freeze({ start, updateMode, stop, refresh: schedule });
+    return Object.freeze({ start, updateMode, stop, refresh: schedule, setRimStrength(value) { rimStrength = value; schedule(); } });
 }
 
     return createPlatformController;
@@ -778,6 +924,7 @@ const CLGProfileModel = (() => {
             palette, typography, types, fonts:CLGFonts.normalizePair(raw.fonts), floors:raw.floors !== false,
             optics:{
                 enabled:raw.optics?.enabled !== false,
+                refraction:finite(raw.optics?.refraction)?bounded(raw.optics.refraction,0,1):.55,
                 soft:finite(raw.optics?.soft)?bounded(raw.optics.soft,0,1):.12,
                 depth:finite(raw.optics?.depth)?bounded(raw.optics.depth,0,1):.18,
             },
@@ -2606,20 +2753,24 @@ const createRefinedUI = (() => {
             }
             if (route() === 'wallpaper-picker' || route() === 'wallpaper') refresh();
         }
+        function materialSample() {
+            return '<div class="clr-material-sample" aria-label="当前玻璃材质预览"><div class="clg-sample-scene" aria-hidden="true"><div class="clr-material-orb"></div></div><div class="clr-material-tile"><span>Clear</span></div></div>';
+        }
         function glass() {
-            return '<div class="clr-material-sample" aria-label="当前玻璃材质预览"><div class="clr-material-orb"></div><div class="clr-material-tile"><span>Clear</span></div></div>' +
+            return materialSample() +
                 group(colorRow('glass') + range('palette', 'opacity', '玻璃填充', 0, 100, 1, '%', 100) + range('palette', 'blur', '玻璃模糊', 0, 30, 1, 'px'), '基础玻璃') +
-                group(rowLink('光学效果', 'optics', profile().optics.enabled ? '曲面高光与阴影' : '边缘亮度与增强效果') +
+                group(rowLink('光学效果', 'optics', profile().optics.enabled ? '边缘折射、柔光与阴影' : '边缘亮度与增强效果') +
                     rowLink('背景与底层', 'layers', '背景遮罩、阅读底层、面板底层'), '材质细节') +
                 resetButton('material', '恢复当前主题的材质参数');
         }
         function optics() {
             const enabled = !!profile().optics.enabled;
-            return group(switchRow('optics', 'enabled', '增强玻璃效果', enabled), '光学效果') +
+            return materialSample() + group(switchRow('optics', 'enabled', '增强玻璃效果', enabled), '光学效果') +
                 group(colorRow('border') + range('palette', 'borderOpacity', '边缘亮度', 0, 100, 1, '%', 100), '边缘') +
-                group(range('optics', 'soft', '曲面柔光', 0, 100, 1, '%', 100, !enabled) +
+                group(range('optics', 'refraction', '边缘折射', 0, 100, 1, '%', 100, !enabled) +
+                    range('optics', 'soft', '曲面柔光', 0, 100, 1, '%', 100, !enabled) +
                     range('optics', 'depth', '悬浮阴影', 0, 100, 1, '%', 100, !enabled), '高级材质') +
-                help(enabled ? '柔光集中在边缘。降低强度可保留更通透的玻璃中心。' : '打开高级材质后，可以调节柔光和阴影；已有数值会保留。');
+                help(enabled ? '边缘折射作用于输入框和材质预览。调至 0 可对照原有玻璃。' : '打开「增强玻璃效果」后可调节折射、柔光和阴影。');
         }
         function layers() {
             return group(colorRow('veil') + range('palette', 'veilOpacity', '背景遮罩', 0, 80, 1, '%', 100), '整张壁纸') +
@@ -2887,9 +3038,10 @@ const createRefinedUI = (() => {
             } finally { adoptingTypes = false; }
         }
         function updateMaterialPreview() {
-            const tile = dialog.querySelector('.clr-material-tile');
+            const tile = dialog.querySelector('#clg-settings-scroll .clr-material-tile');
             if (!tile) return;
             const p = profile();
+            clgPlatform.refresh();
             tile.style.backgroundColor = colorRgba(p.palette.glass, p.palette.opacity);
             tile.style.borderColor = colorRgba(p.palette.border, p.palette.borderOpacity);
             tile.style.backdropFilter = 'blur(' + p.palette.blur + 'px)';
@@ -3821,7 +3973,7 @@ function createCLGWallpaperController({context, document:doc=globalThis.document
 
 
 /* MODULE: core.js */
-/* Clear Liquid Glass 2.5.1 · integrated runtime. */
+/* Clear Liquid Glass 2.6.0 · integrated runtime. */
 const CLG_KEY = 'clear_liquid_glass';
 const CLG_NATIVE = [
     ['ai-config-button','生成设置','sliders'],
@@ -4073,6 +4225,7 @@ function clgRender(profile,mode) {
     clgRenderer.render({profile,mode,theme:clgRenderThemes[mode]});
     CLGFonts.apply(profile.fonts);
     clgWallpaper.render({profile,mode});
+    clgPlatform.setRimStrength(profile.optics.enabled ? profile.optics.refraction : 0);
     clgPlatform.updateMode(mode);clgUpdateThemeIcon(profile,mode);
 }
 function clgExternalChange() {
@@ -4186,7 +4339,7 @@ async function clgInitialize({forceEnable=false}={}) {
         clgModel=CLGProfileModel.create({profiles,mode,onPreview:clgRender,onCommit:clgCommitProfiles});
         clgNativeNeedsRefresh=false;
         clgConflict='';clgStatus='';clgCommittedRevision=legacy.refined?.revision;
-        clgViews.status.textContent='Clear Liquid Glass 2.5.1';clgSetEntries(true);
+        clgViews.status.textContent='Clear Liquid Glass 2.6.0';clgSetEntries(true);
         clgAttachNativeListeners();
         if(legacy.enabled===false&&!forceEnable)return;
         clgRenderer=createCLGRenderer({context:clgContext,onExternalChange:clgExternalChange});
@@ -4517,7 +4670,7 @@ function clgMakeUI() {
     prompt.innerHTML='<h2 id="clg-unsaved-title">保存外观修改？</h2><p>本次修改尚未保存。</p><button type="button" data-clg-choice="save">保存修改</button><button type="button" data-clg-choice="discard">放弃修改</button><button type="button" data-clg-choice="stay">继续编辑</button>';
     const notice=document.createElement('div');notice.id='clg-notice';notice.className='clg-ui';notice.setAttribute('role','status');notice.hidden=true;
     const entry=document.createElement('div');entry.id='clg-extension-settings';entry.className='clg-extension-entry';
-    entry.innerHTML='<b>Clear Liquid Glass 2.5.1</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
+    entry.innerHTML='<b>Clear Liquid Glass 2.6.0</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
     const host=clgId('extensions_settings2')||clgId('extensions_settings')||clgId('rm_extensions_block');
     if(!host)throw new Error('没有找到扩展设置容器。');
     host.append(entry);
