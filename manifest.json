@@ -4,10 +4,10 @@
   "requires": [],
   "optional": [],
   "dependencies": [],
-  "js": "index.js?v=2.5.0",
-  "css": "style.css?v=2.5.0-r3",
+  "js": "index.js?v=2.5.1",
+  "css": "style.css?v=2.5.1",
   "author": "Clear Liquid Glass",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "auto_update": false,
   "minimum_client_version": "1.18.0",
   "hooks": {
