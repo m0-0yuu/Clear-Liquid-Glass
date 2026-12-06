@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 2.6.3 · integrated appearance and manual-save runtime.
+/* Clear Liquid Glass 2.6.4 · integrated appearance and manual-save runtime.
  * Build: 2026-12-06. Existing A/B theme JSON are retained.
  */
 /* MODULE: rim-refraction.js
@@ -4115,7 +4115,7 @@ function createCLGWallpaperController({context, document:doc=globalThis.document
 
 
 /* MODULE: core.js */
-/* Clear Liquid Glass 2.6.3 · integrated runtime. */
+/* Clear Liquid Glass 2.6.4 · integrated runtime. */
 const CLG_KEY = 'clear_liquid_glass';
 const CLG_NATIVE = [
     ['ai-config-button','生成设置','sliders'],
@@ -4339,13 +4339,8 @@ async function clgOpenNative(id) {
     if(intent===clgNavigationEpoch&&clgActive&&panel?.classList.contains('openDrawer'))
         clgId('clg-back-'+id)?.focus({preventScroll:true});
 }
-function clgUpdateTitle() {
+function clgRefreshChatAppearance() {
     if(!clgViews)return;
-    const ctx=clgContext();
-    const hasChat=ctx?.characterId!=null||!!ctx?.groupId;
-    clgViews.title.textContent=hasChat?ctx?.name2||'SillyTavern':'SillyTavern';
-    const extras=Array.from(document.querySelectorAll('#top-settings-holder > .drawer')).some(el=>!CLG_NATIVE.some(([id])=>id===el.id));
-    clgViews.title.hidden=extras;
     clgHome.refresh();
     clgWallpaper.refresh();
 }
@@ -4481,7 +4476,7 @@ async function clgInitialize({forceEnable=false}={}) {
         clgModel=CLGProfileModel.create({profiles,mode,onPreview:clgRender,onCommit:clgCommitProfiles});
         clgNativeNeedsRefresh=false;
         clgConflict='';clgStatus='';clgCommittedRevision=legacy.refined?.revision;
-        clgViews.status.textContent='Clear Liquid Glass 2.6.3';clgSetEntries(true);
+        clgViews.status.textContent='Clear Liquid Glass 2.6.4';clgSetEntries(true);
         clgAttachNativeListeners();
         if(legacy.enabled===false&&!forceEnable)return;
         clgRenderer=createCLGRenderer({context:clgContext,onExternalChange:clgExternalChange});
@@ -4491,7 +4486,7 @@ async function clgInitialize({forceEnable=false}={}) {
         try {
             clgRender(profiles[mode],mode);
             clgNativePanelTools();clgViews.toolbar.hidden=false;
-            clgPlatform.start(mode);clgHome.start();clgUpdateTitle();
+            clgPlatform.start(mode);clgHome.start();clgRefreshChatAppearance();
             if(wasEditing)clgBeginDraft();
             if(reopenAppearance&&clgRequestedView==='appearance'){clgUI.refresh();clgViews.appearance.showModal();}
             else if(reopenMenu&&clgRequestedView==='menu'){clgViews.menu.showModal();clgViews.menuButton.setAttribute('aria-expanded','true');}
@@ -4782,8 +4777,7 @@ function clgMakeUI() {
     const toolbar=document.createElement('div');toolbar.id='clg-toolbar';toolbar.className='clg-ui';toolbar.hidden=true;
     const menuButton=clgButton('clg-menu-button','打开设置','grid');
     menuButton.setAttribute('aria-haspopup','dialog');menuButton.setAttribute('aria-controls','clg-menu');menuButton.setAttribute('aria-expanded','false');
-    const title=document.createElement('div');title.id='clg-chat-title';
-    const themeButton=clgButton('clg-theme-button','切换主题','moon');toolbar.append(menuButton,title,themeButton);
+    const themeButton=clgButton('clg-theme-button','切换主题','moon');toolbar.append(menuButton,themeButton);
     const menu=document.createElement('dialog');menu.id='clg-menu';menu.className='clg-ui clg-glass clg-settings-menu';menu.setAttribute('aria-labelledby','clg-menu-title');
     menu.innerHTML='<header class="clg-settings-header"><h2 id="clg-menu-title">设置</h2><button type="button" class="clg-menu-done">完成</button></header><div id="clg-menu-list"><div class="clg-menu-appearance-group"></div><div class="clg-menu-native-group"></div></div>';
     const appearanceButton=clgListRow('clg-appearance-button','外观设置','sliders');
@@ -4812,7 +4806,7 @@ function clgMakeUI() {
     prompt.innerHTML='<h2 id="clg-unsaved-title">保存外观修改？</h2><p>本次修改尚未保存。</p><button type="button" data-clg-choice="save">保存修改</button><button type="button" data-clg-choice="discard">放弃修改</button><button type="button" data-clg-choice="stay">继续编辑</button>';
     const notice=document.createElement('div');notice.id='clg-notice';notice.className='clg-ui';notice.setAttribute('role','status');notice.hidden=true;
     const entry=document.createElement('div');entry.id='clg-extension-settings';entry.className='clg-extension-entry';
-    entry.innerHTML='<b>Clear Liquid Glass 2.6.3</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
+    entry.innerHTML='<b>Clear Liquid Glass 2.6.4</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
     const host=clgId('extensions_settings2')||clgId('extensions_settings')||clgId('rm_extensions_block');
     if(!host)throw new Error('没有找到扩展设置容器。');
     host.append(entry);
@@ -4820,7 +4814,7 @@ function clgMakeUI() {
     fallback.innerHTML='<button type="button" id="clg-user-appearance-button" class="menu_button">Clear 外观设置</button>';
     clgId('user-settings-block')?.prepend(fallback);
     document.body.append(toolbar,menu,appearance,prompt,notice);
-    clgViews={toolbar,menuButton,title,themeButton,menu,appearance,prompt,notice,entry,fallback,
+    clgViews={toolbar,menuButton,themeButton,menu,appearance,prompt,notice,entry,fallback,
         status:clgId('clg-runtime-status'),settingsEntry:clgId('clg-settings-entry'),fallbackEntry:clgId('clg-user-appearance-button')};
     const editingAction=fn=>(...args)=>{clgStatus='';if(clgConflict)throw new Error(clgConflict);return fn(...args);};
     CLGFonts.setStatusHandler(()=>clgUI?.updateFontStatus());
@@ -4920,7 +4914,7 @@ async function clgBoot() {
     try {
         if(!clgBooted) {
             const ctx=clgContext(),events=ctx?.eventTypes||ctx?.event_types;
-            if(events?.CHAT_CHANGED)ctx.eventSource.on(events.CHAT_CHANGED,clgUpdateTitle);
+            if(events?.CHAT_CHANGED)ctx.eventSource.on(events.CHAT_CHANGED,clgRefreshChatAppearance);
             if(events?.FORCE_SET_BACKGROUND)ctx.eventSource.on(events.FORCE_SET_BACKGROUND,()=>setTimeout(()=>clgWallpaper.refresh(),0));
             if(events?.SETTINGS_UPDATED)ctx.eventSource.on(events.SETTINGS_UPDATED,()=>{
                 if(!clgModel?.state().saving&&!clgSwitching&&!clgNativeSync)clgOnNativeInput();
