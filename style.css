@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 2.1.1 · compiled presentation */
+/* Clear Liquid Glass 3.0.0 · compiled presentation */
 /* MODULE: style.css */
 /* Companion controls. The JSON theme owns native SillyTavern surfaces. */
 .clg-user-appearance-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 14px; margin-bottom: 12px; border-bottom: .5px solid var(--clg-hairline); }
@@ -2070,39 +2070,63 @@ body.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #form
     backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px)) saturate(135%) !important;
 }
 
-/* Filters belong to the backing content. The composer keeps its theme blur. */
+/* All glass uses the same optical map. Chromium can sample the composited
+   backdrop directly. Other engines filter only an inert, clipped local plane. */
 .clg-optical-defs {
-    position: absolute;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
     overflow: hidden;
     pointer-events: none;
 }
-.clg-rim-wallpaper {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background-image: inherit;
-    background-position: inherit;
-    background-size: inherit;
-    background-repeat: inherit;
-    background-attachment: inherit;
+body.clg-platform-active.clg-enhanced :is(#clg-menu, #clg-appearance-dialog, #clg-unsaved-dialog,
+    #clg-refresh-dialog, #dialogue_del_mes, #extensionsMenu, #options .options-content, #clg-toolbar > .clg-icon-button,
+    #top-settings-holder > .drawer > .drawer-toggle, .drawer-content, .popup, .clg-home-action-menu,
+    .recentChat, .clr-material-tile, .clr-confirm-sheet).clg-optical-native,
+body.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #form_sheld #send_form.clg-optical-native,
+body.clg-platform-active.clg-enhanced #send_form.clg-optical-native {
+    -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px)) saturate(135%) var(--clg-optical-filter) !important;
+    backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px)) saturate(135%) var(--clg-optical-filter) !important;
 }
-.clg-rim-source { filter: var(--clg-rim-filter); }
+/* A negative-index painting plane belongs to its own glass, also at blur 0. */
+:is(#send_form, #options .options-content, #extensionsMenu, .clg-glass, .clg-icon-button,
+    .drawer-toggle, .drawer-content, dialog, .popup, .recentChat, .clg-home-action-menu,
+    .clr-material-tile, .clr-confirm-sheet, #dialogue_del_mes):has(> clg-optical-rim) { isolation: isolate; }
+.clg-optical-position { position: relative; }
+clg-optical-rim, clg-optical-rim *, clg-optical-rim canvas {
+    position: absolute;
+    display: block;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 0;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    pointer-events: none !important;
+    user-select: none;
+}
+clg-optical-rim {
+    z-index: -1;
+    overflow: hidden;
+    contain: strict;
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+}
+clg-optical-base, clg-optical-tint { inset: 0; }
+clg-optical-base { overflow: hidden; }
 .clg-sample-scene {
     position: absolute;
     inset: 0;
     pointer-events: none;
     background: repeating-linear-gradient(115deg, transparent 0 21px, rgb(130 170 220 / .55) 22px 26px, transparent 27px 43px);
-}
-
-.clg-local-rim-host { position: relative; }
-canvas.clg-local-rim {
-    position: absolute;
-    top: 0;
-    left: 0;
-    z-index: -1;
-    pointer-events: none;
-    max-width: none;
-    max-height: none;
 }
 
 /* Put the top clearance inside the scrolling content. Keep the composer at
