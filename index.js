@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 2.6.2 · integrated appearance and manual-save runtime.
+/* Clear Liquid Glass 2.6.3 · integrated appearance and manual-save runtime.
  * Build: 2026-12-06. Existing A/B theme JSON are retained.
  */
 /* MODULE: rim-refraction.js
@@ -224,23 +224,24 @@ function createMobileTextRim() {
                 }
             }
         }
-        // Sample thin strips at progressively different offsets along the
-        // normal. Round clipping confines all four edges to this glass surface.
-        out.save();
-        out.beginPath();
+        // Concentric rounded bands keep a continuous contour through corners.
+        // Bound the displacement gradient below one to avoid folding strokes.
         const r = Math.min(parseFloat(getComputedStyle(host).borderTopLeftRadius)||0,w/2,h/2);
-        out.roundRect(0,0,w,h,r);
-        out.clip();
-        for (let i=0; i<band; i+=2) {
-            const t = i/band, shift = 10*strength*Math.sin(Math.PI*t);
-            out.globalAlpha = .78*strength*(1-t);
-            const d = Math.min(2,band-i);
-            out.drawImage(scene,0,i+shift,w,d,0,i,w,d);
-            out.drawImage(scene,0,h-i-d-shift,w,d,0,h-i-d,w,d);
-            out.drawImage(scene,i+shift,band,d,h-2*band,i,band,d,h-2*band);
-            out.drawImage(scene,w-i-d-shift,band,d,h-2*band,w-i-d,band,d,h-2*band);
+        for (let i=0; i<band; ++i) {
+            const d = Math.min(1,band-i);
+            const t = (i+d/2)/band;
+            const bend = Math.sin(Math.PI*t);
+            const shift = band*.26*strength*bend;
+            out.save();
+            out.beginPath();
+            out.roundRect(i,i,w-2*i,h-2*i,Math.max(0,r-i));
+            const j = i+d;
+            out.roundRect(j,j,w-2*j,h-2*j,Math.max(0,r-j));
+            out.clip('evenodd');
+            out.globalAlpha = .56*strength*bend*bend;
+            out.drawImage(scene,shift,shift,w-2*shift,h-2*shift,0,0,w,h);
+            out.restore();
         }
-        out.restore();
     }
     function paint() {
         const chat = document.getElementById('chat');
@@ -4114,7 +4115,7 @@ function createCLGWallpaperController({context, document:doc=globalThis.document
 
 
 /* MODULE: core.js */
-/* Clear Liquid Glass 2.6.2 · integrated runtime. */
+/* Clear Liquid Glass 2.6.3 · integrated runtime. */
 const CLG_KEY = 'clear_liquid_glass';
 const CLG_NATIVE = [
     ['ai-config-button','生成设置','sliders'],
@@ -4480,7 +4481,7 @@ async function clgInitialize({forceEnable=false}={}) {
         clgModel=CLGProfileModel.create({profiles,mode,onPreview:clgRender,onCommit:clgCommitProfiles});
         clgNativeNeedsRefresh=false;
         clgConflict='';clgStatus='';clgCommittedRevision=legacy.refined?.revision;
-        clgViews.status.textContent='Clear Liquid Glass 2.6.2';clgSetEntries(true);
+        clgViews.status.textContent='Clear Liquid Glass 2.6.3';clgSetEntries(true);
         clgAttachNativeListeners();
         if(legacy.enabled===false&&!forceEnable)return;
         clgRenderer=createCLGRenderer({context:clgContext,onExternalChange:clgExternalChange});
@@ -4811,7 +4812,7 @@ function clgMakeUI() {
     prompt.innerHTML='<h2 id="clg-unsaved-title">保存外观修改？</h2><p>本次修改尚未保存。</p><button type="button" data-clg-choice="save">保存修改</button><button type="button" data-clg-choice="discard">放弃修改</button><button type="button" data-clg-choice="stay">继续编辑</button>';
     const notice=document.createElement('div');notice.id='clg-notice';notice.className='clg-ui';notice.setAttribute('role','status');notice.hidden=true;
     const entry=document.createElement('div');entry.id='clg-extension-settings';entry.className='clg-extension-entry';
-    entry.innerHTML='<b>Clear Liquid Glass 2.6.2</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
+    entry.innerHTML='<b>Clear Liquid Glass 2.6.3</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
     const host=clgId('extensions_settings2')||clgId('extensions_settings')||clgId('rm_extensions_block');
     if(!host)throw new Error('没有找到扩展设置容器。');
     host.append(entry);
