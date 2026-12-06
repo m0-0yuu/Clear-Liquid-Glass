@@ -2104,3 +2104,14 @@ body.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #form
     pointer-events: none;
     background: repeating-linear-gradient(115deg, transparent 0 21px, rgb(130 170 220 / .55) 22px 26px, transparent 27px 43px);
 }
+
+.clg-local-rim-host { position: relative; }
+canvas.clg-local-rim {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: -1;
+    pointer-events: none;
+    max-width: none;
+    max-height: none;
+}

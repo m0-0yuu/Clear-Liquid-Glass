@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 2.6.1 · integrated appearance and manual-save runtime.
+/* Clear Liquid Glass 2.6.2 · integrated appearance and manual-save runtime.
  * Build: 2026-12-06. Existing A/B theme JSON are retained.
  */
 /* MODULE: rim-refraction.js
@@ -141,6 +141,134 @@ function createCLGRimLens({clipWallpaper = false} = {}) {
     return { render, release };
 }
 
+// Paint only the visible message glyphs crossing the glass rim. The native
+// chat scrollport and action rows never acquire a filter or duplicate nodes.
+function createMobileTextRim() {
+    const layers = new Map();
+    let strength = 0, frame = 0, observedChat;
+    const changes = new MutationObserver(schedule);
+    function schedule() {
+        if (strength && !frame) frame = requestAnimationFrame(() => { frame = 0; paint(); });
+    }
+    function remove(host, layer) {
+        layer.canvas.remove();
+        if (layer.positioned) host.classList.remove('clg-local-rim-host');
+        layers.delete(host);
+    }
+    function render(host, chat) {
+        const box = host.getBoundingClientRect();
+        const w = host.clientWidth, h = host.clientHeight;
+        if (w < 8 || h < 8 || box.bottom < 0 || box.top > innerHeight) return;
+        let layer = layers.get(host);
+        if (!layer) {
+            const canvas = document.createElement('canvas');
+            canvas.className = 'clg-local-rim';
+            canvas.setAttribute('aria-hidden','true');
+            const positioned = getComputedStyle(host).position === 'static';
+            if (positioned) host.classList.add('clg-local-rim-host');
+            host.append(canvas);
+            layer = {canvas, positioned, scene:document.createElement('canvas')};
+            layers.set(host,layer);
+        }
+        const {canvas, scene} = layer;
+        for (const c of [canvas,scene]) {
+            if (c.width !== w) c.width = w;
+            if (c.height !== h) c.height = h;
+        }
+        const top = host.scrollTop + 'px';
+        if (canvas.style.top !== top) canvas.style.top = top;
+        const ink = scene.getContext('2d'), out = canvas.getContext('2d');
+        if (!ink || !out) return;
+        ink.clearRect(0,0,w,h);
+        out.clearRect(0,0,w,h);
+        const left = box.left + host.clientLeft, upper = box.top + host.clientTop;
+        const band = Math.min(14, w/4, h/4);
+        const messages = new Set();
+        for (let y = 1; y < h + 30; y += 30) {
+            const nodes = document.elementsFromPoint(left + w/2, upper + Math.min(y,h-1));
+            const msg = nodes.find(n => n.matches('#chat .mes'));
+            if (msg) messages.add(msg);
+        }
+        const range = document.createRange();
+        function firstOffset(node, condition) {
+            let lo = 0, hi = node.length;
+            while (lo < hi) {
+                const mid = (lo+hi) >>> 1;
+                range.setStart(node,mid); range.setEnd(node,mid+1);
+                if (condition(range.getBoundingClientRect())) hi = mid;
+                else lo = mid+1;
+            }
+            return lo;
+        }
+        for (const msg of messages) {
+            const body = msg.querySelector('.mes_text');
+            if (!body || !chat.contains(body)) continue;
+            const walker = document.createTreeWalker(body,NodeFilter.SHOW_TEXT);
+            for (let node; (node = walker.nextNode());) {
+                if (!node.textContent.trim()) continue;
+                range.selectNodeContents(node);
+                const rects = range.getClientRects();
+                const lines = [...rects].filter(b => b.width && b.bottom > upper && b.top < upper+h &&
+                    b.right > left && b.left < left+w && (b.top < upper+band+10 || b.bottom > upper+h-band-10 ||
+                    b.left < left+band+10 || b.right > left+w-band-10));
+                if (!lines.length) continue;
+                const s = getComputedStyle(node.parentElement);
+                ink.font = [s.fontStyle,s.fontWeight,s.fontSize,s.fontFamily].join(' ');
+                ink.fillStyle = s.color;
+                ink.textBaseline = 'middle';
+                for (const b of lines) {
+                    const start = rects.length === 1 ? 0 : firstOffset(node,r => r.top >= b.top-1);
+                    const end = rects.length === 1 ? node.length : firstOffset(node,r => r.top > b.top+1);
+                    const line = node.data.slice(start,end).replace(/\s+/g,' ');
+                    if (line) ink.fillText(line,b.left-left,(b.top+b.bottom)/2-upper,b.width);
+                }
+            }
+        }
+        // Sample thin strips at progressively different offsets along the
+        // normal. Round clipping confines all four edges to this glass surface.
+        out.save();
+        out.beginPath();
+        const r = Math.min(parseFloat(getComputedStyle(host).borderTopLeftRadius)||0,w/2,h/2);
+        out.roundRect(0,0,w,h,r);
+        out.clip();
+        for (let i=0; i<band; i+=2) {
+            const t = i/band, shift = 10*strength*Math.sin(Math.PI*t);
+            out.globalAlpha = .78*strength*(1-t);
+            const d = Math.min(2,band-i);
+            out.drawImage(scene,0,i+shift,w,d,0,i,w,d);
+            out.drawImage(scene,0,h-i-d-shift,w,d,0,h-i-d,w,d);
+            out.drawImage(scene,i+shift,band,d,h-2*band,i,band,d,h-2*band);
+            out.drawImage(scene,w-i-d-shift,band,d,h-2*band,w-i-d,band,d,h-2*band);
+        }
+        out.restore();
+    }
+    function paint() {
+        const chat = document.getElementById('chat');
+        if (chat !== observedChat) {
+            changes.disconnect();
+            if (chat) changes.observe(chat,{childList:true,characterData:true,subtree:true});
+            observedChat = chat;
+        }
+        const hosts = chat ? [document.getElementById('send_form'),document.querySelector('#options .options-content'),
+            document.getElementById('extensionsMenu')].filter(h => h && h.getClientRects().length) : [];
+        for (const [host,layer] of layers) if (!hosts.includes(host)) remove(host,layer);
+        for (const host of hosts) render(host,chat);
+    }
+    function update(value) {
+        if (!strength && value) document.addEventListener('scroll',schedule,{capture:true,passive:true});
+        if (strength && !value) {
+            changes.disconnect();
+            observedChat = null;
+            document.removeEventListener('scroll',schedule,true);
+            cancelAnimationFrame(frame); frame=0;
+            for (const [host,layer] of layers) remove(host,layer);
+        }
+        strength=value;
+        schedule();
+    }
+    return {update};
+}
+
 /* MODULE: platform-controller.js */
 const createPlatformController = (() => {
 /*
@@ -230,6 +358,7 @@ function createPlatformController() {
     let knownFormShell = null;
     let rimStrength = 0;
     const composerLens = createCLGRimLens({clipWallpaper:clgAppleMobileGlass});
+    const mobileTextRim = clgAppleMobileGlass ? createMobileTextRim() : null;
     const sampleLens = createCLGRimLens();
     let standaloneQuery;
     let lastUnfocusedHeight = 0;
@@ -412,6 +541,7 @@ function createPlatformController() {
             setProperty(`${prefix}-width`, pixels(width));
         }
         const overlapping = !document.body.matches('.movingUI, .clg-home-screen');
+        mobileTextRim?.update(overlapping ? rimStrength : 0);
         composerLens.render(knownComposer, composerRect, overlapping ? rimStrength : 0, [
             ['chat', clgAppleMobileGlass ? null : document.getElementById('chat'), false],
             ['bg1', document.getElementById('bg1'), true],
@@ -523,6 +653,7 @@ function createPlatformController() {
         document.removeEventListener('visibilitychange', schedule);
         probe?.remove();
         probe = null;
+        mobileTextRim?.update(0);
         composerLens.release();
         sampleLens.release();
         knownComposer = knownToolbar = knownFormShell = null;
@@ -2779,7 +2910,7 @@ const createRefinedUI = (() => {
                 group(range('optics', 'refraction', '边缘折射', 0, 100, 1, '%', 100, !enabled) +
                     range('optics', 'soft', '曲面柔光', 0, 100, 1, '%', 100, !enabled) +
                     range('optics', 'depth', '悬浮阴影', 0, 100, 1, '%', 100, !enabled), '高级材质') +
-                help(enabled ? (clgAppleMobileGlass ? '此设备上，折射作用于输入框边缘下的壁纸和上方材质预览。滑过输入框的聊天文字沿用玻璃模糊。' :
+                help(enabled ? (clgAppleMobileGlass ? '滑过输入框和左侧小菜单边缘的正文会产生局部折射。调至 0 可对照。' :
                     '边缘折射作用于输入框和材质预览。调至 0 可对照原有玻璃。') : '打开「增强玻璃效果」后可调节折射、柔光和阴影。');
         }
         function layers() {
@@ -3983,7 +4114,7 @@ function createCLGWallpaperController({context, document:doc=globalThis.document
 
 
 /* MODULE: core.js */
-/* Clear Liquid Glass 2.6.1 · integrated runtime. */
+/* Clear Liquid Glass 2.6.2 · integrated runtime. */
 const CLG_KEY = 'clear_liquid_glass';
 const CLG_NATIVE = [
     ['ai-config-button','生成设置','sliders'],
@@ -4349,7 +4480,7 @@ async function clgInitialize({forceEnable=false}={}) {
         clgModel=CLGProfileModel.create({profiles,mode,onPreview:clgRender,onCommit:clgCommitProfiles});
         clgNativeNeedsRefresh=false;
         clgConflict='';clgStatus='';clgCommittedRevision=legacy.refined?.revision;
-        clgViews.status.textContent='Clear Liquid Glass 2.6.1';clgSetEntries(true);
+        clgViews.status.textContent='Clear Liquid Glass 2.6.2';clgSetEntries(true);
         clgAttachNativeListeners();
         if(legacy.enabled===false&&!forceEnable)return;
         clgRenderer=createCLGRenderer({context:clgContext,onExternalChange:clgExternalChange});
@@ -4680,7 +4811,7 @@ function clgMakeUI() {
     prompt.innerHTML='<h2 id="clg-unsaved-title">保存外观修改？</h2><p>本次修改尚未保存。</p><button type="button" data-clg-choice="save">保存修改</button><button type="button" data-clg-choice="discard">放弃修改</button><button type="button" data-clg-choice="stay">继续编辑</button>';
     const notice=document.createElement('div');notice.id='clg-notice';notice.className='clg-ui';notice.setAttribute('role','status');notice.hidden=true;
     const entry=document.createElement('div');entry.id='clg-extension-settings';entry.className='clg-extension-entry';
-    entry.innerHTML='<b>Clear Liquid Glass 2.6.1</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
+    entry.innerHTML='<b>Clear Liquid Glass 2.6.2</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
     const host=clgId('extensions_settings2')||clgId('extensions_settings')||clgId('rm_extensions_block');
     if(!host)throw new Error('没有找到扩展设置容器。');
     host.append(entry);
