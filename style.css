@@ -2056,15 +2056,3 @@ body.clg-platform-active.clg-wait-extensions #extensionsMenu {
 body.clg-platform-active #send_form :is(#options_button, #extensionsMenuButton):active {
     opacity: .72;
 }
-
-/* Extend only the native scrollport. Equal end padding keeps its last row clear. */
-body.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #sheld > #chat {
-    margin-bottom: calc(0px - var(--clg-composer-overlap, 0px));
-    padding-bottom: calc(14px + var(--clg-composer-overlap, 0px));
-    scroll-padding-bottom: var(--clg-composer-overlap, 0px);
-}
-
-body.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #sheld > #form_sheld {
-    position: relative;
-    z-index: 1;
-}
