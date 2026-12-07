@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 3.1.2 · integrated appearance and manual-save runtime.
+/* Clear Liquid Glass 3.1.3 · integrated appearance and manual-save runtime.
  * Build: 2026-12-07. Existing A/B theme JSON are retained.
  */
 /* MODULE: platform-controller.js */
@@ -44,7 +44,7 @@ function viewportGeometry() {
     const top = normalScale ? Math.max(0, validNumber(viewport.offsetTop)) : 0;
     const left = normalScale ? Math.max(0, validNumber(viewport.offsetLeft)) : 0;
     const inset = normalScale ? Math.max(0, layoutHeight - height - top) : 0;
-    return { height, width, top, left, inset };
+    return { height, width, top, left, inset, normalScale };
 }
 
 function isEditable(element) {
@@ -55,7 +55,31 @@ function isEditable(element) {
         && !['button', 'checkbox', 'color', 'file', 'hidden', 'radio', 'range', 'reset', 'submit'].includes(element.type);
 }
 
+// Message identity survives edits and new replies. Its offset is relative to
+// the chat, so panning the outer page to reveal a caret does not change it.
+function chatReadingPosition(chat) {
+    if (!chat?.clientHeight) return null;
+    const atBottom = chat.scrollTop >= chat.scrollHeight - chat.clientHeight - 2;
+    const last = chat.lastElementChild;
+    if (atBottom && last?.matches('.mes')) return { message: last, bottom: true };
+    const messages = chat.querySelectorAll(':scope > .mes');
+    if (!messages.length) return null;
+    if (atBottom) return { message: messages[messages.length - 1], bottom: true };
+    const top = chat.getBoundingClientRect().top;
+    let lo = 0;
+    let hi = messages.length - 1;
+    while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (messages[mid].getBoundingClientRect().bottom <= top) lo = mid + 1;
+        else hi = mid;
+    }
+    const message = messages[lo];
+    return { message, offset: message.getBoundingClientRect().top - top };
+}
+
 function createPlatformController() {
+    // iOS exposes standalone in both Safari tabs (false) and home-screen apps (true).
+    const iosTouchViewport = window.navigator.maxTouchPoints > 0 && typeof window.navigator.standalone === 'boolean';
     let active = false;
     let mode = 'light';
     let frame = 0;
@@ -91,6 +115,11 @@ function createPlatformController() {
     let standaloneQuery;
     let lastUnfocusedHeight = 0;
     let lastWidth = 0;
+    let appliedHeight = 0;
+    let safeBottom = 0;
+    let reading = null;
+    let readingObserver = null;
+    let readingFrame = 0;
     const menus = new Map();
     const rootValuesBefore = new Map();
     const lastRootValues = new Map();
@@ -106,6 +135,7 @@ function createPlatformController() {
 
     function onMenuPress(event) {
         if (!(event.target instanceof Element)) return;
+        if (readingObserver || readingFrame) forgetReading();
         const definition = MENU_DEFINITIONS.find(item => event.target.closest('#' + item.button));
         if (!definition) {
             releaseMenu();
@@ -154,6 +184,93 @@ function createPlatformController() {
         document.body.classList.toggle(name, enabled);
     }
 
+    function cancelReadingRestore() {
+        readingObserver?.disconnect();
+        readingObserver = null;
+        if (readingFrame) window.cancelAnimationFrame(readingFrame);
+        readingFrame = 0;
+    }
+
+    function forgetReading() {
+        cancelReadingRestore();
+        if (!reading) return;
+        reading.chat.removeEventListener('touchstart', onReadingGesture);
+        reading.chat.removeEventListener('touchmove', onReadingGesture);
+        reading.chat.removeEventListener('wheel', onReadingGesture);
+        reading = null;
+    }
+
+    function onReadingGesture() {
+        if (readingObserver || readingFrame) { forgetReading(); return; }
+        if (reading && reading.gestureStart === null) reading.gestureStart = reading.chat.scrollTop;
+    }
+
+    function restoreReading() {
+        readingFrame = 0;
+        if (!reading) return;
+        const { chat, editor, position, fullHeight } = reading;
+        if (document.activeElement !== editor || !chat.isConnected || position.message.parentElement !== chat) {
+            forgetReading();
+            return;
+        }
+        const max = Math.max(0, chat.scrollHeight - chat.clientHeight);
+        const target = position.bottom ? max : clamp(chat.scrollTop + position.message.getBoundingClientRect().top
+            - chat.getBoundingClientRect().top - position.offset, 0, max);
+        if (Math.abs(target - chat.scrollTop) > 1) chat.scrollTo({ top: target, behavior: 'instant' });
+        if (appliedHeight >= fullHeight - 2) forgetReading();
+    }
+
+    function trackReading(viewport, reduction, keyboardOpen) {
+        const editor = document.activeElement;
+        if (!viewport.normalScale || document.hidden || document.body.classList.contains('movingUI')
+            || document.body.classList.contains('clg-home-screen')
+            || !editor?.matches('#send_textarea, #chat :is(.edit_textarea, .reasoning_edit_textarea)')) {
+            if (reading) forgetReading();
+            return;
+        }
+        if (reading && (reading.editor !== editor || !reading.chat.isConnected)) forgetReading();
+        if (!reading && reduction > 1) {
+            const chat = document.getElementById('chat');
+            const position = chatReadingPosition(chat);
+            if (!position) return;
+            reading = {
+                chat, editor, position, fullHeight: Math.max(lastUnfocusedHeight, viewport.height + viewport.inset),
+                opened: false, gestureStart: null,
+            };
+            chat.addEventListener('touchstart', onReadingGesture, { passive: true });
+            chat.addEventListener('touchmove', onReadingGesture, { passive: true });
+            chat.addEventListener('wheel', onReadingGesture, { passive: true });
+        }
+        if (!reading) return;
+        if (reading.gestureStart !== null && viewport.height !== appliedHeight) {
+            if (Math.abs(reading.chat.scrollTop - reading.gestureStart) > 1) {
+                const position = chatReadingPosition(reading.chat);
+                if (!position) { forgetReading(); return; }
+                reading.position = position;
+            }
+            reading.gestureStart = null;
+        }
+        if (keyboardOpen) {
+            reading.opened = true;
+            if (readingObserver || readingFrame) cancelReadingRestore();
+            return;
+        }
+        if (!reading.opened) {
+            if (reduction <= 1) forgetReading();
+            return;
+        }
+        if (readingObserver || readingFrame) return;
+        // Register on dismissal, after the host's chat ResizeObserver. Check
+        // the final layout before paint, including a keyboard-only dismissal
+        // that keeps the textarea focused and never dispatches focusout.
+        if (window.ResizeObserver) {
+            readingObserver = new ResizeObserver(restoreReading);
+            readingObserver.observe(reading.chat, { box: 'border-box' });
+        } else {
+            readingFrame = window.requestAnimationFrame(restoreReading);
+        }
+    }
+
     function writeViewport(viewport) {
         setProperty('--clg-viewport-height', pixels(viewport.height));
         setProperty('--clg-viewport-width', pixels(viewport.width));
@@ -161,11 +278,44 @@ function createPlatformController() {
         setProperty('--clg-viewport-left', pixels(viewport.left));
     }
 
+    function syncViewport(viewport, measuredBottom) {
+        if (Math.abs(viewport.width - lastWidth) > 40) {
+            forgetReading();
+            lastUnfocusedHeight = 0;
+        }
+        lastWidth = viewport.width;
+        const editing = isEditable(document.activeElement);
+        if (!editing || (iosTouchViewport && viewport.height > lastUnfocusedHeight)) lastUnfocusedHeight = viewport.height;
+        const reduction = Math.max(viewport.inset, lastUnfocusedHeight - viewport.height);
+        const keyboardOpen = editing && reduction > 80;
+        const changed = appliedHeight !== viewport.height || keyboardOpen !== document.body.classList.contains('clg-keyboard-open');
+        if (iosTouchViewport) trackReading(viewport, reduction, keyboardOpen);
+        appliedHeight = viewport.height;
+
+        // Commit the insets and chat bounds together. Leaving the old bottom
+        // padding in place for one frame can clamp the chat to the wrong end.
+        if (!keyboardOpen && measuredBottom !== undefined) safeBottom = measuredBottom;
+        setProperty('--clg-keyboard-inset', pixels(keyboardOpen ? viewport.inset : 0));
+        setProperty('--clg-bottom-safe', pixels(keyboardOpen ? 0 : safeBottom));
+        setClass('clg-keyboard-open', keyboardOpen);
+        writeViewport(viewport);
+        if (changed || measuredBottom !== undefined) {
+            setProperty('--clg-composer-overlap', pixels(knownFormShell?.offsetHeight || 0));
+        }
+    }
+
     function onVisualViewportChange() {
         // Update the chat bounds in this event, before the deferred layout pass.
         if (!active) return;
-        writeViewport(viewportGeometry());
+        const viewport = viewportGeometry();
+        if (iosTouchViewport) syncViewport(viewport);
+        else writeViewport(viewport);
         schedule();
+    }
+
+    function onVisibilityChange() {
+        if (document.hidden) forgetReading();
+        else schedule();
     }
 
     function schedule() {
@@ -222,30 +372,10 @@ function createPlatformController() {
             bottom: parseFloat(safeStyle.paddingBottom) || 0,
             left: parseFloat(safeStyle.paddingLeft) || 0,
         };
-        const editing = isEditable(document.activeElement);
-        // A width change usually means rotation; do not treat the old portrait
-        // height as a keyboard measurement after rotating into landscape.
-        if (Math.abs(lastWidth - viewport.width) > 40) lastUnfocusedHeight = 0;
-        lastWidth = viewport.width;
-        if (!editing) lastUnfocusedHeight = viewport.height;
-        const heightReduction = Math.max(0, lastUnfocusedHeight - viewport.height);
-        const keyboardOpen = editing && Math.max(viewport.inset, heightReduction) > 80;
-
-        writeViewport(viewport);
-        // Only the actual layout-to-visual viewport gap belongs in a fixed
-        // dialog's bottom offset. heightReduction detects a keyboard even when
-        // the browser resizes both viewports, but adding it there would move
-        // that dialog upward a second time.
-        setProperty('--clg-keyboard-inset', pixels(keyboardOpen ? viewport.inset : 0));
         for (const side of ['top', 'right', 'bottom', 'left']) setProperty(`--clg-safe-${side}`, pixels(safe[side]));
-        setProperty('--clg-bottom-safe', pixels(keyboardOpen ? 0 : safe.bottom));
-        setClass('clg-keyboard-open', keyboardOpen);
+        syncViewport(viewport, safe.bottom);
         setClass('clg-standalone', window.navigator.standalone === true || Boolean(standaloneQuery?.matches));
 
-        // Layout-affecting variables above are deliberately written before
-        // measuring. getBoundingClientRect now reflects the resized composer.
-        // The shell includes accessory rows and the bottom safe-area padding.
-        setProperty('--clg-composer-overlap', pixels(knownFormShell?.offsetHeight || 0));
         const composerRect = knownComposer?.getBoundingClientRect();
         const toolbarRect = knownToolbar?.getBoundingClientRect();
         const viewportBottom = viewport.top + viewport.height;
@@ -338,13 +468,14 @@ function createPlatformController() {
         document.addEventListener('focusin', schedule);
         document.addEventListener('focusout', schedule);
         document.addEventListener('click', schedule, true);
-        document.addEventListener('visibilitychange', schedule);
+        document.addEventListener('visibilitychange', onVisibilityChange);
         measure();
     }
 
     function stop() {
         if (!active) return;
         active = false;
+        forgetReading();
         if (frame) window.cancelAnimationFrame(frame);
         frame = 0;
         observer?.disconnect();
@@ -364,7 +495,7 @@ function createPlatformController() {
         document.removeEventListener('focusin', schedule);
         document.removeEventListener('focusout', schedule);
         document.removeEventListener('click', schedule, true);
-        document.removeEventListener('visibilitychange', schedule);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
         probe?.remove();
         probe = null;
         knownComposer = knownToolbar = knownFormShell = null;
@@ -393,7 +524,7 @@ function createPlatformController() {
         }
         nativeMeta = null;
         lastMetaContent = null;
-        lastUnfocusedHeight = lastWidth = 0;
+        lastUnfocusedHeight = lastWidth = appliedHeight = safeBottom = 0;
     }
 
     return Object.freeze({ start, updateMode, stop, refresh: schedule });
@@ -3821,7 +3952,7 @@ function createCLGWallpaperController({context, document:doc=globalThis.document
 
 
 /* MODULE: core.js */
-/* Clear Liquid Glass 3.1.2 · integrated runtime. */
+/* Clear Liquid Glass 3.1.3 · integrated runtime. */
 const CLG_KEY = 'clear_liquid_glass';
 const CLG_NATIVE = [
     ['ai-config-button','生成设置','sliders'],
@@ -4181,7 +4312,7 @@ async function clgInitialize({forceEnable=false}={}) {
         clgModel=CLGProfileModel.create({profiles,mode,onPreview:clgRender,onCommit:clgCommitProfiles});
         clgNativeNeedsRefresh=false;
         clgConflict='';clgStatus='';clgCommittedRevision=legacy.refined?.revision;
-        clgViews.status.textContent='Clear Liquid Glass 3.1.2';clgSetEntries(true);
+        clgViews.status.textContent='Clear Liquid Glass 3.1.3';clgSetEntries(true);
         clgAttachNativeListeners();
         if(legacy.enabled===false&&!forceEnable)return;
         clgRenderer=createCLGRenderer({context:clgContext,onExternalChange:clgExternalChange});
@@ -4511,7 +4642,7 @@ function clgMakeUI() {
     prompt.innerHTML='<h2 id="clg-unsaved-title">保存外观修改？</h2><p>本次修改尚未保存。</p><button type="button" data-clg-choice="save">保存修改</button><button type="button" data-clg-choice="discard">放弃修改</button><button type="button" data-clg-choice="stay">继续编辑</button>';
     const notice=document.createElement('div');notice.id='clg-notice';notice.className='clg-ui';notice.setAttribute('role','status');notice.hidden=true;
     const entry=document.createElement('div');entry.id='clg-extension-settings';entry.className='clg-extension-entry';
-    entry.innerHTML='<b>Clear Liquid Glass 3.1.2</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
+    entry.innerHTML='<b>Clear Liquid Glass 3.1.3</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
     const host=clgId('extensions_settings2')||clgId('extensions_settings')||clgId('rm_extensions_block');
     if(!host)throw new Error('没有找到扩展设置容器。');
     host.append(entry);
