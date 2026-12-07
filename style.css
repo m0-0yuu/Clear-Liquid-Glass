@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 3.0.0 · compiled presentation */
+/* Clear Liquid Glass 3.1.0 · compiled presentation */
 /* MODULE: style.css */
 /* Companion controls. The JSON theme owns native SillyTavern surfaces. */
 .clg-user-appearance-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 14px; margin-bottom: 12px; border-bottom: .5px solid var(--clg-hairline); }
@@ -2081,21 +2081,25 @@ body.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #form
     overflow: hidden;
     pointer-events: none;
 }
+.clg-optical-native { --clg-active-backdrop: blur(var(--SmartThemeBlurStrength, 10px)) saturate(135%) var(--clg-optical-filter); }
+/* An identity filter retains the containing block for native positioned
+   controls. The local scene applies the chosen blur exactly once. */
+.clg-optical-local { --clg-active-backdrop: blur(0px); }
 body.clg-platform-active.clg-enhanced :is(#clg-menu, #clg-appearance-dialog, #clg-unsaved-dialog,
     #clg-refresh-dialog, #dialogue_del_mes, #extensionsMenu, #options .options-content, #clg-toolbar > .clg-icon-button,
     #top-settings-holder > .drawer > .drawer-toggle, .drawer-content, .popup, .clg-home-action-menu,
-    .recentChat, .clr-material-tile, .clr-confirm-sheet).clg-optical-native,
-body.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #form_sheld #send_form.clg-optical-native,
-body.clg-platform-active.clg-enhanced #send_form.clg-optical-native {
-    -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px)) saturate(135%) var(--clg-optical-filter) !important;
-    backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px)) saturate(135%) var(--clg-optical-filter) !important;
+    .recentChat, .clr-material-tile, .clr-confirm-sheet):is(.clg-optical-native, .clg-optical-local),
+body.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #form_sheld #send_form:is(.clg-optical-native, .clg-optical-local),
+body.clg-platform-active.clg-enhanced #send_form:is(.clg-optical-native, .clg-optical-local) {
+    -webkit-backdrop-filter: var(--clg-active-backdrop) !important;
+    backdrop-filter: var(--clg-active-backdrop) !important;
 }
 /* A negative-index painting plane belongs to its own glass, also at blur 0. */
 :is(#send_form, #options .options-content, #extensionsMenu, .clg-glass, .clg-icon-button,
     .drawer-toggle, .drawer-content, dialog, .popup, .recentChat, .clg-home-action-menu,
-    .clr-material-tile, .clr-confirm-sheet, #dialogue_del_mes):has(> clg-optical-rim) { isolation: isolate; }
+    .clr-material-tile, .clr-confirm-sheet, #dialogue_del_mes):has(> clg-optical-face) { isolation: isolate; }
 .clg-optical-position { position: relative; }
-clg-optical-rim, clg-optical-rim *, clg-optical-rim canvas {
+clg-optical-face, clg-optical-face *, clg-optical-face canvas {
     position: absolute;
     display: block;
     box-sizing: border-box;
@@ -2111,17 +2115,16 @@ clg-optical-rim, clg-optical-rim *, clg-optical-rim canvas {
     pointer-events: none !important;
     user-select: none;
 }
-clg-optical-rim {
+clg-optical-face {
     z-index: -1;
     overflow: hidden;
     contain: strict;
-    -webkit-mask-size: 100% 100%;
-    mask-size: 100% 100%;
-    -webkit-mask-repeat: no-repeat;
-    mask-repeat: no-repeat;
 }
 clg-optical-base, clg-optical-tint { inset: 0; }
-clg-optical-base { overflow: hidden; }
+clg-optical-base, clg-optical-chat, clg-optical-field { overflow: hidden; }
+clg-optical-chat { contain: strict; }
+clg-optical-value::before { content: attr(data-value); }
+clg-optical-face[hidden], clg-optical-chat[hidden] { display: none !important; }
 .clg-sample-scene {
     position: absolute;
     inset: 0;
