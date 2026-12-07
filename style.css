@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 2.1.1 · compiled presentation */
+/* Clear Liquid Glass 3.1.2 · compiled presentation */
 /* MODULE: style.css */
 /* Companion controls. The JSON theme owns native SillyTavern surfaces. */
 .clg-user-appearance-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 14px; margin-bottom: 12px; border-bottom: .5px solid var(--clg-hairline); }
@@ -2064,45 +2064,23 @@ body.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #shel
     z-index: 0;
 }
 
-/* Filter the pixels behind the form, leaving its editable content sharp. */
-body.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #form_sheld #send_form {
+/* Each glass surface uses the active theme's native backdrop blur. */
+body.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #form_sheld #send_form,
+body.clg-platform-active.clg-enhanced :is(
+    #clg-menu[open], #clg-appearance-dialog[open], #clg-unsaved-dialog[open], #clg-refresh-dialog[open],
+    #send_form, #dialogue_del_mes, #options .options-content, #extensionsMenu,
+    #clg-toolbar > .clg-icon-button, #top-settings-holder > .drawer > .drawer-toggle,
+    .drawer-content, .popup:not(.transparent_dialogue_popup), .clg-home-action-menu,
+    .welcomeRecent .recentChatList .recentChat, .clr-material-tile, .clr-confirm-sheet
+) {
     -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px)) saturate(135%) !important;
     backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px)) saturate(135%) !important;
 }
-
-/* Filters belong to the backing content. The composer keeps its theme blur. */
-.clg-optical-defs {
-    position: absolute;
-    overflow: hidden;
-    pointer-events: none;
-}
-.clg-rim-wallpaper {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background-image: inherit;
-    background-position: inherit;
-    background-size: inherit;
-    background-repeat: inherit;
-    background-attachment: inherit;
-}
-.clg-rim-source { filter: var(--clg-rim-filter); }
 .clg-sample-scene {
     position: absolute;
     inset: 0;
     pointer-events: none;
     background: repeating-linear-gradient(115deg, transparent 0 21px, rgb(130 170 220 / .55) 22px 26px, transparent 27px 43px);
-}
-
-.clg-local-rim-host { position: relative; }
-canvas.clg-local-rim {
-    position: absolute;
-    top: 0;
-    left: 0;
-    z-index: -1;
-    pointer-events: none;
-    max-width: none;
-    max-height: none;
 }
 
 /* Put the top clearance inside the scrolling content. Keep the composer at
