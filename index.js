@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 3.1.0 · integrated appearance and manual-save runtime.
+/* Clear Liquid Glass 3.1.1 · integrated appearance and manual-save runtime.
  * Build: 2026-12-07. Existing A/B theme JSON are retained.
  */
 /* MODULE: glass-refraction.js
@@ -17,8 +17,8 @@ function createCLGGlassRenderer() {
     ].join(',');
     const svgNS = 'http://www.w3.org/2000/svg';
     // Safari can parse a URL-valued backdrop filter without painting it.
-    // Use ordinary local SVG filters on a separate backing here. Both paths
-    // consume exactly the same displacement map, in the same coordinate space.
+    // On portable engines the live backdrop remains native. Its only added
+    // layer is a transparent bitmap of the color change at the lip.
     const nativeBackdrop = /(?:Chrome|Chromium)\//.test(navigator.userAgent) &&
         !/iPhone|iPad|iPod/.test(navigator.userAgent) &&
         !(navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform)) &&
@@ -26,7 +26,9 @@ function createCLGGlassRenderer() {
     const surfaces = new Map(), maps = new Map(), textCache = new Map();
     let candidates = [], dirtyList = true, strength = 0, frame = 0, nextId = 0;
     let defs, changes, resize, revision = 0, chatPlane, strip;
-    let chatTimeline, timelineSource;
+    const imageCache=new Map(), wallCache=new Map(), baseCache=new Map(), alphaCache=new Map();
+    let colorBuffer;
+    let wallRevision=0,rasterSerial=0;
     let running = false, generation = 0, panelRevision = 0;
     const panelCache = new Map();
     const viewport = () => ({left:0, top:0, right:innerWidth, bottom:innerHeight});
@@ -39,13 +41,6 @@ function createCLGGlassRenderer() {
     function svg(tag, attrs, parent) {
         const el = document.createElementNS(svgNS, tag);
         for (const [name,value] of Object.entries(attrs)) el.setAttribute(name, value);
-        parent.appendChild(el);
-        return el;
-    }
-    function part(name, parent) {
-        const el = document.createElement('clg-optical-' + name);
-        el.setAttribute('aria-hidden','true');
-        el.setAttribute('data-clg-optical-paint','');
         parent.appendChild(el);
         return el;
     }
@@ -90,20 +85,11 @@ function createCLGGlassRenderer() {
                     ix = Math.ceil((w-maxEdge)*canvas.width/w)-1;
                     continue;
                 }
-                const horizontal = x<w/2 ? -1 : 1, vertical = y<h/2 ? -1 : 1;
-                const r = radii[vertical<0 ? (horizontal<0?0:1) : (horizontal<0?3:2)];
-                const dx = r-Math.min(x,w-x), dy = r-Math.min(y,h-y);
-                const cx = Math.max(dx,0), cy = Math.max(dy,0), len = Math.hypot(cx,cy);
-                // Signed distance also handles a small or square corner where
-                // the straight side continues farther inward than its radius.
-                const depth = r-len-Math.min(Math.max(dx,dy),0);
-                if (depth<0 || depth>=band) continue;
-                const nx = (len ? cx/len : Number(dx>=dy))*horizontal;
-                const ny = (len ? cy/len : Number(dy>dx))*vertical;
-                const curve = (1-depth/band)**2, i = (iy*canvas.width+ix)*4;
-                data[i] = Math.round(127.5+127.5*curve*nx);
-                data[i+1] = Math.round(127.5+127.5*curve*ny);
-                data[i+3] = Math.round(255*Math.min(1,(band-depth)/3));
+                const v=edgeVector(x,y,w,h,radii);
+                if(!v) continue;
+                const i=(iy*canvas.width+ix)*4;
+                data[i]=Math.round(127.5+127.5*v[0]); data[i+1]=Math.round(127.5+127.5*v[1]);
+                data[i+3]=Math.round(255*v[2]);
             }
         }
         ctx.putImageData(image,0,0);
@@ -113,6 +99,40 @@ function createCLGGlassRenderer() {
         return url;
     }
 
+    // Coordinates and displacements are in CSS pixels on both rendering paths.
+    function edgeVector(x,y,w,h,radii) {
+        const band=Math.min(BAND,w/2,h/2);
+        const left=x<w/2, top=y<h/2;
+        const r=radii[top?(left?0:1):(left?3:2)];
+        const dx=r-Math.min(x,w-x), dy=r-Math.min(y,h-y);
+        const cx=Math.max(dx,0), cy=Math.max(dy,0), len=Math.hypot(cx,cy);
+        const depth=r-len-Math.min(Math.max(dx,dy),0);
+        if(depth<0 || depth>=band) return null;
+        const curve=(1-depth/band)**2;
+        return [(left?-1:1)*(len?cx/len:Number(dx>=dy))*curve,
+            (top?-1:1)*(len?cy/len:Number(dy>dx))*curve, Math.min(1,(band-depth)/3)];
+    }
+    function hasMotion(el) {
+        for(let n=el;n && n!==document.body;n=n.parentElement) {
+            if(n.getAnimations?.().some(a=>a.playState==='running' && Number.isFinite(a.effect?.getComputedTiming?.().endTime))) return true;
+        }
+        return false;
+    }
+    function createLocal(host) {
+        const edge=document.createElement('canvas');
+        edge.className='clg-optical-edge';
+        edge.hidden=true;
+        edge.setAttribute('aria-hidden','true');
+        edge.setAttribute('inert','');
+        edge.setAttribute('data-clg-optical-paint','');
+        const positioned=getComputedStyle(host).position==='static';
+        if(positioned) host.classList.add('clg-optical-position');
+        host.classList.add('clg-optical-local');
+        host.appendChild(edge);
+        const layer={host,edge,positioned,ctx:edge.getContext('2d'),key:''};
+        surfaces.set(host,layer); resize?.observe(host);
+        return layer;
+    }
     function createLayer(host) {
         if (!defs) {
             defs = svg('svg', {width:0,height:0,class:'clg-optical-defs','aria-hidden':'true',
@@ -128,37 +148,20 @@ function createCLGGlassRenderer() {
         svg('feComposite',{in:'bent',in2:'map',operator:'in',result:'edge'},filter);
         svg('feComposite',{in:'SourceGraphic',in2:'map',operator:'out',result:'flat'},filter);
         svg('feComposite',{in:'edge',in2:'flat',operator:'arithmetic',k2:1,k3:1},filter);
-        const layer = {host,filter,map,bend,id,geometry:'',amount:-1,panels:[]};
-        if (nativeBackdrop) {
-            host.classList.add('clg-optical-native');
-            host.style.setProperty('--clg-optical-filter','url("#'+id+'")');
-        } else {
-            layer.positioned = getComputedStyle(host).position==='static';
-            if (layer.positioned) host.classList.add('clg-optical-position');
-            const outer = part('face',host);
-            outer.hidden = true;
-            outer.setAttribute('inert','');
-            const scene = part('scene',outer);
-            const base = part('base',scene);
-            const chatClip = part('chat',base);
-            const ink = document.createElement('canvas');
-            ink.setAttribute('aria-hidden','true');
-            chatClip.appendChild(ink);
-            const tint = part('tint',outer);
-            Object.assign(layer,{outer,scene,base,chatClip,ink,tint,backs:[]});
-        }
-        surfaces.set(host,layer);
-        resize?.observe(host);
+        const layer={host,filter,map,bend,id,geometry:'',amount:-1};
+        host.classList.add('clg-optical-native');
+        host.style.setProperty('--clg-optical-filter','url("#'+id+'")');
+        surfaces.set(host,layer); resize?.observe(host);
         return layer;
     }
     function drop(host,layer) {
         resize?.unobserve(host);
-        layer.scrollAnimation?.cancel();
-        layer.outer?.remove();
-        if(layer.outer) host.classList.remove('clg-optical-local');
-        layer.filter.remove();
-        if (layer.positioned) host.classList.remove('clg-optical-position');
-        if (nativeBackdrop) {
+        if(layer.edge) {
+            layer.edge.remove();
+            host.classList.remove('clg-optical-local');
+            if(layer.positioned) host.classList.remove('clg-optical-position');
+        } else {
+            layer.filter.remove();
             host.classList.remove('clg-optical-native');
             host.style.removeProperty('--clg-optical-filter');
         }
@@ -246,7 +249,7 @@ function createCLGGlassRenderer() {
             const b=img.getBoundingClientRect();
             if (!b.width || !b.height) continue;
             const s=getComputedStyle(img);
-            if (s.visibility==='visible') images.push({img,x:b.left-bounds.left,y:b.top-bounds.top,
+            if (s.visibility==='visible' && safeAsset(img.currentSrc||img.src)) images.push({img,x:b.left-bounds.left,y:b.top-bounds.top,
                 w:b.width,h:b.height,r:getRadii(s,b.width,b.height)[0],fit:s.objectFit});
         }
         // Font icons have no text nodes. Paint their visible glyph, including
@@ -358,7 +361,7 @@ function createCLGGlassRenderer() {
         }
     }
     // Keep a bounded strip on either side of the viewport. Between refills
-    // scrolling moves an existing bitmap; it does not rasterize messages again.
+    // scrolling reuses this offscreen bitmap when sampling the visible rim.
     function chatSnapshot() {
         const chat=document.getElementById('chat');
         if(!chat || !chat.getClientRects().length) {strip=null; return null;}
@@ -370,18 +373,14 @@ function createCLGGlassRenderer() {
         const extent=Math.max(0,chat.scrollHeight-chat.clientHeight);
         const guard=extent ? Math.ceil(Math.min(384,Math.max(144,view.height*.48))) : 0;
         const area=box(view.left,view.top-guard,view.width,view.height+guard*2);
-        const scale=Math.min(devicePixelRatio||1,2,1440/area.width,2400/area.height);
+        const scale=Math.min(devicePixelRatio||1,1.25,1280/area.width,2000/area.height);
         const key=[revision,chat.scrollLeft,extent,r.left,r.top,r.width,r.height,view.width,view.height,scale].join('/');
         if(strip?.source===chat && key===strip.key && Math.abs(offset-strip.anchor)<=guard*.5) return strip;
         const reverse=getComputedStyle(chat).flexDirection==='column-reverse';
-        if(timelineSource!==chat) {
-            timelineSource=chat;
-            try { chatTimeline=typeof ScrollTimeline==='function' ? new ScrollTimeline({source:chat,axis:'y'}) : null; }
-            catch { chatTimeline=null; }
-        }
         if(!chatPlane) chatPlane=document.createElement('canvas');
         const w=Math.ceil(area.width*scale), h=Math.ceil(area.height*scale);
-        if(chatPlane.width!==w) chatPlane.width=w;
+        // Resizing also restores the origin-clean state after a redirected image.
+        chatPlane.width=w;
         if(chatPlane.height!==h) chatPlane.height=h;
         const c=chatPlane.getContext('2d');
         if(!c) {strip=null; return null;}
@@ -393,8 +392,8 @@ function createCLGGlassRenderer() {
             c.fillStyle=getComputedStyle(msg).backgroundColor;
             c.fillRect(mx,my,m.width,m.height);
             drawContent(c,textRuns(msg,m),mx,my,baselines);
-            for(const widget of msg.querySelectorAll('iframe,video,canvas,textarea')) {
-                if(owned(widget)) continue;
+            for(const widget of msg.querySelectorAll('iframe,video,canvas,textarea,img')) {
+                if(owned(widget) || (widget.matches('img') && safeAsset(widget.currentSrc||widget.src))) continue;
                 const b=widget.getBoundingClientRect();
                 if(b.width && b.height && intersects(b,area)) live.push(b);
             }
@@ -423,161 +422,207 @@ function createCLGGlassRenderer() {
         }
         return items;
     }
-    function background(el,item) {
-        style(el,'background-color',item.color);
-        style(el,'background-image',item.image);
-        style(el,'background-size',item.size);
-        style(el,'background-position',item.position);
-        style(el,'background-repeat',item.repeat);
-        style(el,'background-blend-mode',item.blend);
-        style(el,'opacity',item.opacity);
-        style(el,'border-radius',item.radius);
-        style(el,'filter',item.filter);
+    function makeBuffer(w,h) {
+        const canvas=document.createElement('canvas');
+        canvas.width=w; canvas.height=h;
+        const ctx=canvas.getContext('2d',{willReadFrequently:true});
+        return ctx?{canvas,ctx}:null;
     }
-    function addBacks(layer,items,geometry,front=false) {
-        const list=front?layer.panels:layer.backs;
-        while(list.length>items.length) list.pop().remove();
-        const {left,top,sx,sy}=geometry;
-        items.forEach((item,i)=>{
-            let el=list[i];
-            if (!el) {
-                el=part('paint',layer.base);
-                if (!front) layer.base.insertBefore(el,layer.chatClip);
-                list.push(el);
-            }
-            const b=item.rect;
-            fit(el,(b.left-left)/sx,(b.top-top)/sy,b.width/sx,b.height/sy);
-            background(el,item);
-            style(el,'transform',item.transform||'none');
-            style(el,'backdrop-filter',item.backdrop||'none');
-            style(el,'-webkit-backdrop-filter',item.backdrop||'none');
-            if(item.bitmap && el.paintImage!==item.bitmap) {
-                let canvas=el.firstElementChild;
-                if(!canvas) {canvas=document.createElement('canvas'); el.appendChild(canvas);}
-                canvas.width=item.bitmap.width; canvas.height=item.bitmap.height;
-                canvas.getContext('2d')?.drawImage(item.bitmap,0,0);
-                style(canvas,'inset','0'); style(canvas,'width','100%'); style(canvas,'height','100%');
-                style(el,'overflow','hidden');
-                for(const field of el.paintFields||[]) field.remove();
-                el.paintFields=(item.fields||[]).map(item=>{
-                    const field=part('field',el);
-                    fit(field,item.x/sx,item.y/sy,item.w/sx,item.h/sy);
-                    const value=part('value',field);
-                    Object.assign(value.style,item.style);
-                    style(value,'left',px(item.left/sx)); style(value,'top',px(item.top/sy));
-                    style(value,'width',px(item.width/sx));
-                    value.setAttribute('data-value',item.text);
-                    return field;
-                });
-                el.paintImage=item.bitmap;
-            } else if(!item.bitmap && el.paintImage) {
-                el.firstElementChild?.remove(); el.paintImage=null;
-                for(const field of el.paintFields||[]) field.remove();
-                el.paintFields=[];
-            }
-        });
+    function safeAsset(src) {
+        if(!src) return false;
+        try {
+            const u=new URL(src,document.baseURI);
+            return /^data:image\//i.test(u.href) ||
+                (['http:','https:','blob:'].includes(u.protocol) && u.origin===location.origin);
+        } catch {return false;}
     }
-    function setGeometry(layer,w,h,radii,pad) {
-        const key=[w,h,...radii,pad].join('/');
-        if (layer.geometry!==key) {
+    function wallpaperImage(src) {
+        if(!safeAsset(src)) return null;
+        let entry=imageCache.get(src);
+        if(!entry) {
+            const img=new Image();
+            entry={img,ready:false};
+            imageCache.set(src,entry);
+            if(imageCache.size>6) imageCache.delete(imageCache.keys().next().value);
+            img.onload=()=>{entry.ready=true; wallRevision++; schedule();};
+            img.onerror=()=>{entry.ready=false; wallRevision++; schedule();};
+            img.src=src;
+        }
+        return entry.ready?entry.img:null;
+    }
+    function drawWallpaper(ctx,item) {
+        const b=item.rect, w=b.width, h=b.height;
+        ctx.save();
+        try {
+            ctx.beginPath(); ctx.rect(b.left,b.top,w,h); ctx.clip();
+            ctx.globalAlpha=Number(item.opacity);
+            ctx.fillStyle=item.color; ctx.fillRect(b.left,b.top,w,h);
+            if(item.image==='none') return true;
+            const match=/^url\((?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^)]*))\)$/.exec(item.image);
+            if(!match) return splitPaint(item.image).reverse().every(value=>paintGradient(ctx,value,b));
+            const img=wallpaperImage((match[1]??match[2]??match[3]).replace(/\\(["'\\])/g,'$1'));
+            if(!img) return false;
+            let iw=img.naturalWidth, ih=img.naturalHeight;
+            if(item.size==='cover' || item.size==='contain') {
+                const k=(item.size==='cover'?Math.max:Math.min)(w/iw,h/ih); iw*=k; ih*=k;
+            } else if(item.size==='100% 100%') {iw=w; ih=h;}
+            else if(item.size!=='auto' && item.size!=='auto auto') return false;
+            const pos=item.position.split(/\s+/);
+            const offset=(v,delta)=>v==='center'?delta*.5:v==='right'||v==='bottom'?delta:
+                v?.endsWith('%')?parseFloat(v)*delta/100:parseFloat(v)||0;
+            ctx.drawImage(img,b.left+offset(pos[0],w-iw),b.top+offset(pos[1]||'center',h-ih),iw,ih);
+            return true;
+        } finally {ctx.restore();}
+    }
+    function wallpaperBuffer(scene,scale) {
+        const width=Math.max(1,Math.ceil(innerWidth*scale)), height=Math.max(1,Math.ceil(innerHeight*scale));
+        const key=JSON.stringify([width,height,scene.clear,wallRevision,...scene.walls.map(a=>
+            [a.image,a.color,a.size,a.position,a.opacity,a.filter,a.rect.left,a.rect.top,a.rect.width,a.rect.height])]);
+        const old=wallCache.get(scale);
+        if(old?.key===key) return old.usable?old:null;
+        const wall=makeBuffer(width,height);
+        if(!wall) return null;
+        const {ctx}=wall;
+        ctx.setTransform(scale,0,0,scale,0,0);
+        ctx.fillStyle=scene.clear; ctx.fillRect(0,0,width/scale,height/scale);
+        wall.usable=scene.walls.every(item=>(!item.filter || item.filter==='none' || item.filter==='blur(0px)') && drawWallpaper(ctx,item));
+        wall.key=key; wall.serial=++rasterSerial;
+        wallCache.set(scale,wall);
+        if(wallCache.size>3) wallCache.delete(wallCache.keys().next().value);
+        return wall.usable?wall:null;
+    }
+    // The chat image is for optical measurements only. Its pixels never
+    // become a DOM child of the composer, menu, or dialog.
+    function sceneBuffer(scene,scale) {
+        if(scene.buffers.has(scale)) return scene.buffers.get(scale);
+        const wall=wallpaperBuffer(scene,scale);
+        if(!wall) {scene.buffers.set(scale,null); return null;}
+        const chat=scene.chat, scroll=chat?.source.scrollTop||0;
+        const key=[wall.serial,chat?.generation||0,scroll,scale].join('/');
+        let buffer=baseCache.get(scale);
+        if(buffer?.key!==key) {
+            if(!buffer || buffer.unreadable || buffer.canvas.width!==wall.canvas.width || buffer.canvas.height!==wall.canvas.height)
+                buffer=makeBuffer(wall.canvas.width,wall.canvas.height);
+            if(!buffer) return null;
+            const {ctx}=buffer;
+            ctx.setTransform(1,0,0,1,0,0);
+            ctx.drawImage(wall.canvas,0,0);
+            if(chat) {
+                ctx.save(); ctx.setTransform(scale,0,0,scale,0,0);
+                const v=chat.view, a=chat.area;
+                ctx.beginPath(); ctx.rect(v.left,v.top,v.width,v.height); ctx.clip();
+                ctx.fillStyle=chat.tint; ctx.fillRect(v.left,v.top,v.width,v.height);
+                ctx.drawImage(chat.image,a.left,a.top+chat.anchor-scroll,a.width,a.height);
+                ctx.restore();
+            }
+            buffer.key=key; buffer.soft=new Map();
+            baseCache.set(scale,buffer);
+            if(baseCache.size>3) baseCache.delete(baseCache.keys().next().value);
+        }
+        scene.buffers.set(scale,buffer);
+        return buffer;
+    }
+    // An opaque, reduced-resolution source is blurred before either sample
+    // is taken. Three separable box filters approximate the requested Gaussian.
+    // This also works on engines with no Canvas 2D filter support.
+    function boxPass(src,dst,w,h,r,vertical) {
+        const length=vertical?h:w, rows=vertical?w:h, step=vertical?w*4:4, divisor=2*r+1;
+        for(let line=0;line<rows;line++) {
+            const base=vertical?line*4:line*w*4, last=length-1;
+            let red=0,green=0,blue=0;
+            for(let k=-r;k<=r;k++) {
+                const n=base+Math.max(0,Math.min(last,k))*step;
+                red+=src[n]; green+=src[n+1]; blue+=src[n+2];
+            }
+            for(let k=0,p=base;k<length;k++,p+=step) {
+                dst[p]=red/divisor; dst[p+1]=green/divisor; dst[p+2]=blue/divisor; dst[p+3]=255;
+                const a=base+Math.max(0,k-r)*step, b=base+Math.min(last,k+r+1)*step;
+                red+=src[b]-src[a]; green+=src[b+1]-src[a+1]; blue+=src[b+2]-src[a+2];
+            }
+        }
+    }
+    function blurredPixels(buffer,blur,scale) {
+        const width=buffer.canvas.width,height=buffer.canvas.height;
+        let pixels;
+        try {pixels=buffer.ctx.getImageData(0,0,width,height).data;}
+        catch {buffer.unreadable=true; return null;}
+        const sigma=blur*scale;
+        if(sigma>.35) {
+            let low=Math.floor(Math.sqrt(4*sigma*sigma+1));
+            if(low%2===0) low--;
+            const small=Math.round((3*(low+2)**2-12*sigma*sigma-3)/(4*low+4));
+            const temp=new Uint8ClampedArray(pixels.length);
+            for(let i=0;i<3;i++) {
+                const r=(low-1)/2+(i<small?0:1);
+                if(r>0) {boxPass(pixels,temp,width,height,r,false); boxPass(temp,pixels,width,height,r,true);}
+            }
+        }
+        for(let i=0;i<pixels.length;i+=4) {
+            const l=.213*pixels[i]+.715*pixels[i+1]+.072*pixels[i+2];
+            pixels[i]=1.35*pixels[i]-.35*l; pixels[i+1]=1.35*pixels[i+1]-.35*l; pixels[i+2]=1.35*pixels[i+2]-.35*l;
+        }
+        return {pixels,width,height,scale};
+    }
+    function readPixel(source,x,y,out) {
+        const {pixels,width,height,scale}=source;
+        x=Math.max(0,Math.min(width-1,x*scale-.5)); y=Math.max(0,Math.min(height-1,y*scale-.5));
+        const x0=Math.floor(x), y0=Math.floor(y), fx=x-x0, fy=y-y0;
+        const a=(y0*width+x0)*4, b=x0+1<width?a+4:a, c=y0+1<height?a+width*4:a, d=c+b-a;
+        for(let k=0;k<3;k++) out[k]=(pixels[a+k]+(pixels[b+k]-pixels[a+k])*fx)*(1-fy)+
+            (pixels[c+k]+(pixels[d+k]-pixels[c+k])*fx)*fy;
+    }
+    function rimStencil(ctx,w,h,radii,resolution) {
+        const width=Math.max(1,Math.round(w*resolution)),height=Math.max(1,Math.round(h*resolution));
+        const xs=[],ys=[],dx=[],dy=[],weights=[],offsets=[];
+        const margin=Math.max(BAND,...radii)+1;
+        for(let iy=0;iy<height;iy++) {
+            const y=(iy+.5)*h/height;
+            for(let ix=0;ix<width;ix++) {
+                const x=(ix+.5)*w/width;
+                if(y>margin && y<h-margin && x>margin && x<w-margin) {ix=Math.ceil((w-margin)*width/w)-1;continue;}
+                const v=edgeVector(x,y,w,h,radii);
+                if(!v) continue;
+                xs.push(x); ys.push(y); dx.push(v[0]); dy.push(v[1]); weights.push(v[2]); offsets.push(4*(iy*width+ix));
+            }
+        }
+        return {image:ctx.createImageData(width,height),x:Float32Array.from(xs),y:Float32Array.from(ys),
+            dx:Float32Array.from(dx),dy:Float32Array.from(dy),weight:Float32Array.from(weights),offset:Uint32Array.from(offsets)};
+    }
+    // Store only the color correction induced by refraction. For each channel,
+    // flat*(1-a) + overlay*a = bent. No optical displacement means zero alpha.
+    function renderRim(stencil,source,g,amount,transmission) {
+        const out=stencil.image.data, flat=[0,0,0], bent=[0,0,0];
+        for(let n=0;n<stencil.offset.length;n++) {
+            const p=stencil.offset[n], x=g.left+stencil.x[n]*g.sx, y=g.top+stencil.y[n]*g.sy;
+            readPixel(source,x,y,flat);
+            readPixel(source,x+amount*TRAVEL*stencil.dx[n]*g.sx,y+amount*TRAVEL*stencil.dy[n]*g.sy,bent);
+            let alpha=0, change=0;
+            for(let k=0;k<3;k++) {
+                const d=bent[k]-flat[k];
+                change=Math.max(change,Math.abs(d));
+                if(d>0) alpha=Math.max(alpha,d/Math.max(1,255-flat[k]));
+                if(d<0) alpha=Math.max(alpha,-d/Math.max(1,flat[k]));
+            }
+            if(change<.65 || !alpha) {out[p+3]=0; continue;}
+            for(let k=0;k<3;k++) out[p+k]=flat[k]+(bent[k]-flat[k])/alpha;
+            out[p+3]=255*Math.min(alpha,change/12)*stencil.weight[n]*transmission;
+        }
+    }
+    function setGeometry(layer,w,h,radii) {
+        const key=[w,h,...radii].join('/');
+        if(layer.geometry!==key) {
             const url=makeMap(w,h,radii);
-            if (!url) return false;
-            const {map,outer,filter}=layer;
-            if(nativeBackdrop) {
-                // Chromium is allowed to read beyond the final rounded clip.
-                // Reserve those pixels for outward sampling on every side.
-                const margin=TRAVEL+2;
-                filter.setAttribute('filterUnits','userSpaceOnUse');
-                for(const [k,v] of Object.entries({x:-margin,y:-margin,width:w+2*margin,height:h+2*margin})) filter.setAttribute(k,v);
-            }
-            map.setAttribute('x',pad); map.setAttribute('y',pad);
-            map.setAttribute('width',w); map.setAttribute('height',h);
-            map.setAttribute('href',url);
-            map.setAttributeNS('http://www.w3.org/1999/xlink','xlink:href',url);
-            if (outer) fit(layer.scene,-pad,-pad,w+2*pad,h+2*pad);
+            if(!url) return;
+            const margin=TRAVEL+2;
+            layer.filter.setAttribute('filterUnits','userSpaceOnUse');
+            for(const [k,v] of Object.entries({x:-margin,y:-margin,width:w+2*margin,height:h+2*margin})) layer.filter.setAttribute(k,v);
+            layer.map.setAttribute('x',0); layer.map.setAttribute('y',0);
+            layer.map.setAttribute('width',w); layer.map.setAttribute('height',h);
+            layer.map.setAttribute('href',url);
+            layer.map.setAttributeNS('http://www.w3.org/1999/xlink','xlink:href',url);
             layer.geometry=key;
         }
-        if (layer.amount!==strength) {
-            layer.bend.setAttribute('scale',2*TRAVEL*strength);
-            layer.amount=strength;
-        }
-        return true;
-    }
-    function pinInk(layer,snapshot,sy) {
-        const raw=snapshot.source.scrollTop;
-        const direction=snapshot.reverse?-1:1;
-        const position=direction*raw;
-        const translate=delta=>'translate3d(0,'+px(delta/sy)+',0)';
-        const current=translate(snapshot.anchor-raw);
-        const keyed=[snapshot.generation,sy].join('/');
-        const canAnimate=chatTimeline && snapshot.extent>0 && position>=0 && position<=snapshot.extent;
-        if(canAnimate && layer.scrollKey===keyed && layer.scrollAnimation) return;
-        style(layer.ink,'transform',current);
-        if(!canAnimate) {
-            layer.scrollAnimation?.cancel(); layer.scrollAnimation=null; layer.scrollKey='';
-            return;
-        }
-        if(layer.scrollKey===keyed) return;
-        layer.scrollKey=keyed;
-        // Bounded transforms avoid millions of CSS pixels of animated overflow
-        // on long chats. Inside the buffer the slope is exactly one to one.
-        const center=direction*snapshot.anchor, max=snapshot.extent;
-        const low=Math.max(0,Math.min(max,center-snapshot.guard));
-        const high=Math.max(low,Math.min(max,center+snapshot.guard));
-        const at=v=>translate(snapshot.anchor-direction*v);
-        const frames=[{offset:0,transform:at(low)}];
-        if(low>0 && low<max) frames.push({offset:low/max,transform:at(low)});
-        if(high>low && high<max) frames.push({offset:high/max,transform:at(high)});
-        frames.push({offset:1,transform:at(high)});
-        try {
-            if(layer.scrollAnimation?.timeline===chatTimeline) {
-                layer.scrollAnimation.effect.setKeyframes(frames);
-            } else {
-                layer.scrollAnimation?.cancel();
-                layer.scrollAnimation=layer.ink.animate(frames,{timeline:chatTimeline,fill:'both',easing:'linear'});
-                // Some engines silently ignore the timeline option.
-                if(layer.scrollAnimation.timeline!==chatTimeline) {
-                    layer.scrollAnimation.cancel(); layer.scrollAnimation=null;
-                }
-            }
-        } catch {
-            layer.scrollAnimation?.cancel(); layer.scrollAnimation=null;
-        }
-    }
-    function paintChat(layer,snapshot,g) {
-        const {ink,chatClip}=layer, view=snapshot?.view;
-        if(!view || !intersects(g,view)) {
-            chatClip.hidden=true;
-            layer.scrollAnimation?.cancel(); layer.scrollAnimation=null; layer.scrollKey='';
-            return true;
-        }
-        const x=Math.max(g.left,view.left), y=Math.max(g.top,view.top);
-        const w=Math.min(g.right,view.right)-x, h=Math.min(g.bottom,view.bottom)-y;
-        chatClip.hidden=false;
-        fit(chatClip,(x-g.left)/g.sx,(y-g.top)/g.sy,w/g.sx,h/g.sy);
-        style(chatClip,'background-color',snapshot.tint);
-        const {guard,area,image}=snapshot;
-        const top=y-guard, height=h+guard*2;
-        const key=[snapshot.generation,x,top,w,height].join('/');
-        if(layer.inkKey!==key) {
-            const rx=image.width/area.width, ry=image.height/area.height;
-            const bw=Math.max(1,Math.ceil(w*rx)), bh=Math.max(1,Math.ceil(height*ry));
-            if(ink.width!==bw) ink.width=bw;
-            if(ink.height!==bh) ink.height=bh;
-            const c=ink.getContext('2d');
-            if(!c) return false;
-            c.clearRect(0,0,bw,bh);
-            c.drawImage(image,(x-area.left)*rx,(top-area.top)*ry,w*rx,height*ry,0,0,bw,bh);
-            layer.inkKey=key;
-        }
-        fit(ink,0,-guard/g.sy,w/g.sx,height/g.sy);
-        layer.scrollScale=g.sy;
-        pinInk(layer,snapshot,g.sy);
-        return true;
-    }
-    function solid(rect,color) {
-        return {rect,color,image:'none',size:'auto',position:'0% 0%',repeat:'no-repeat',
-            blend:'normal',opacity:'1',radius:'0px',filter:'none'};
+        if(layer.amount!==strength) {layer.bend.setAttribute('scale',2*TRAVEL*strength);layer.amount=strength;}
     }
     function previewScene(host) {
         const sample=host.closest('.clr-material-sample');
@@ -597,8 +642,7 @@ function createCLGGlassRenderer() {
         return items;
     }
 
-    // Only a display copy of a visible field is needed behind another pane.
-    // Keeping the text as text lets the browser wrap mixed Chinese and English.
+    // Offscreen sampling of an underlying field never inserts its value into the UI.
     function fieldSnapshot(el,rect) {
         const b=el.getBoundingClientRect(), s=getComputedStyle(el);
         if(!b.width || !b.height || !intersects(b,rect) || s.visibility!=='visible') return null;
@@ -625,7 +669,7 @@ function createCLGGlassRenderer() {
         const bitmap=document.createElement('canvas');
         const scale=Math.min(devicePixelRatio||1,1.5,1280/rect.width,1600/rect.height);
         bitmap.width=Math.max(1,Math.ceil(rect.width*scale)); bitmap.height=Math.max(1,Math.ceil(rect.height*scale));
-        const c=bitmap.getContext('2d'), fields=[], live=[];
+        const c=bitmap.getContext('2d'), live=[];
         if(!c) return null;
         c.scale(scale,scale);
         for(const child of el.querySelectorAll('button, .menu_button, .clr-group, .clr-preview-card, .clg-menu-native-group, .clg-menu-appearance-group')) {
@@ -641,7 +685,7 @@ function createCLGGlassRenderer() {
         for(const child of el.querySelectorAll('textarea,select,input:not([type="password"]):not([type="hidden"])')) {
             if(skip?.contains(child) || owned(child)) continue;
             const field=fieldSnapshot(child,rect);
-            if(field) fields.push(field);
+            if(field) paintField(c,field);
         }
         for(const child of el.querySelectorAll('iframe,video,canvas,input[type="password"]')) {
             if(skip?.contains(child) || owned(child)) continue;
@@ -649,7 +693,7 @@ function createCLGGlassRenderer() {
             if(b.width && b.height && intersects(b,rect) && getComputedStyle(child).visibility==='visible')
                 live.push(box(b.left-rect.left,b.top-rect.top,b.width,b.height));
         }
-        const result={key,skip,bitmap,fields,live};
+        const result={key,skip,bitmap,live,serial:++rasterSerial};
         panelCache.delete(el); panelCache.set(el,result);
         if(panelCache.size>4) panelCache.delete(panelCache.keys().next().value);
         return result;
@@ -690,96 +734,226 @@ function createCLGGlassRenderer() {
         const ordering=level(upper)-level(lower.el);
         return ordering ? ordering>0 : Boolean(lower.el.compareDocumentPosition?.(upper)&4);
     }
-    function lowerGlass(host,g,others) {
-        const items=[];
-        for(const donor of others) {
-            if(donor.el===host || !intersects(donor.rect,g) || !behind(donor,host,g)) continue;
-            const bg=captureBox(donor.el), snapshot=bg && panelSnapshot(donor,host);
-            if(!snapshot || snapshot.live.some(r=>intersects(g,box(donor.rect.left+r.left,donor.rect.top+r.top,r.width,r.height)))) return null;
-            const blur=parseFloat(donor.s.getPropertyValue('--SmartThemeBlurStrength'))||0;
-            bg.backdrop='blur('+blur+'px) saturate(1.35)';
-            bg.bitmap=snapshot.bitmap;
-            bg.fields=snapshot.fields;
-            items.push(bg);
+    function splitPaint(value) {
+        const parts=[]; let start=0,depth=0;
+        for(let i=0;i<value.length;i++) {
+            if(value[i]==='(') depth++;
+            else if(value[i]===')') depth--;
+            else if(!depth && value[i]===',') {parts.push(value.slice(start,i).trim()); start=i+1;}
         }
-        return items;
+        parts.push(value.slice(start).trim()); return parts;
     }
-    function showLocal(layer,enabled) {
-        if(layer.outer.hidden===!enabled) return;
-        layer.outer.hidden=!enabled;
-        if(enabled) layer.host.classList.add('clg-optical-local');
-        else {
-            layer.host.classList.remove('clg-optical-local');
-            layer.scrollAnimation?.cancel(); layer.scrollAnimation=null; layer.scrollKey='';
+    // Computed gradients used by the material preview and by both bundled themes.
+    function paintGradient(ctx,value,b) {
+        const match=/^(repeating-)?linear-gradient\((.*)\)$/.exec(value);
+        if(!match) return false;
+        const parts=splitPaint(match[2]);
+        const deg=/^[-.\d]+deg$/.test(parts[0])?parseFloat(parts.shift()):180;
+        const angle=deg*Math.PI/180, vx=Math.sin(angle),vy=-Math.cos(angle);
+        const length=Math.max(1,Math.abs(b.width*vx)+Math.abs(b.height*vy));
+        const cx=b.left+b.width/2,cy=b.top+b.height/2;
+        const gradient=ctx.createLinearGradient(cx-vx*length/2,cy-vy*length/2,cx+vx*length/2,cy+vy*length/2);
+        const stops=[];
+        for(const part of parts) {
+            const m=/^(.*?)(?:\s+(-?[.\d]+(?:%|px)?))?(?:\s+(-?[.\d]+(?:%|px)?))?$/.exec(part);
+            if(!m) return false;
+            const position=v=>v?.endsWith('%')?parseFloat(v)/100:parseFloat(v)/length;
+            stops.push({color:m[1],at:m[2]?position(m[2]):null});
+            if(m[3]) stops.push({color:m[1],at:position(m[3])});
         }
+        if(stops.length<2) return false;
+        stops[0].at??=0; stops[stops.length-1].at??=1;
+        let previous=0;
+        for(let i=1;i<stops.length;i++) {
+            if(stops[i].at===null) continue;
+            stops[i].at=Math.max(stops[previous].at,stops[i].at);
+            for(let j=previous+1;j<i;j++) stops[j].at=stops[previous].at+(stops[i].at-stops[previous].at)*(j-previous)/(i-previous);
+            previous=i;
+        }
+        const period=stops[stops.length-1].at-stops[0].at;
+        if(match[1] && period<1/256) return false;
+        const start=match[1]?Math.floor(-stops[0].at/period):0;
+        const end=match[1]?Math.ceil((1-stops[0].at)/period):0;
+        try {
+            for(let i=start;i<=end;i++) for(const stop of stops) {
+                const at=stop.at+(match[1]?i*period:0);
+                gradient.addColorStop(Math.max(0,Math.min(1,at)),stop.color);
+            }
+        } catch {return false;}
+        ctx.fillStyle=gradient; ctx.fillRect(b.left,b.top,b.width,b.height);
+        return true;
+    }
+    function fillMaterial(ctx,item) {
+        const b=item.rect;
+        ctx.fillStyle=item.color; ctx.fillRect(b.left,b.top,b.width,b.height);
+        if(item.image==='none') return true;
+        for(const layer of splitPaint(item.image).reverse()) if(!paintGradient(ctx,layer,b)) return false;
+        return true;
+    }
+    function paintField(ctx,field) {
+        const s=field.style;
+        if(!field.text || field.width<=0) return;
+        ctx.save();
+        ctx.beginPath(); ctx.rect(field.x,field.y,field.w,field.h); ctx.clip();
+        ctx.font=[s.fontStyle,s.fontWeight,s.fontSize,s.fontFamily].join(' ');
+        ctx.fillStyle=s.color;ctx.direction=s.direction;ctx.textBaseline='middle';
+        const lh=parseFloat(s.lineHeight)||parseFloat(s.fontSize)*1.25;
+        let y=field.y+field.top+lh/2;
+        const x=field.x+field.left;
+        ctx.textAlign='left';
+        if('letterSpacing' in ctx) ctx.letterSpacing=s.letterSpacing==='normal'?'0px':s.letterSpacing;
+        const multiline=s.whiteSpace!=='pre';
+        for(const line of field.text.split(/\r?\n/)) {
+            let current='';
+            for(const word of line.match(/[\u3400-\u9fff]|[^\u3400-\u9fff\s]+|\s+/gu)||[]) {
+                if(multiline && current && ctx.measureText(current+word).width>field.width) {
+                    ctx.fillText(current,x,y); y+=lh; current='';
+                    if(y-lh>field.y+field.h) break;
+                }
+                current+=word;
+            }
+            ctx.fillText(current,x,y); y+=lh;
+            if(y-lh>field.y+field.h) break;
+        }
+        ctx.restore();
+    }
+    function softBase(base,blur,scale) {
+        if(!base.soft.has(blur)) base.soft.set(blur,blurredPixels(base,blur,scale));
+        return base.soft.get(blur);
+    }
+    function softCanvas(soft) {
+        if(!soft) return null;
+        if(!soft.canvas) {
+            const tmp=makeBuffer(soft.width,soft.height);
+            if(!tmp) return null;
+            const data=tmp.ctx.createImageData(soft.width,soft.height);
+            data.data.set(soft.pixels); tmp.ctx.putImageData(data,0,0); soft.canvas=tmp.canvas;
+        }
+        return soft.canvas;
+    }
+    function sourceFor(base,blur,scale,donors,shade,sample) {
+        if(!donors.length && !shade && !sample.length) return softBase(base,blur,scale);
+        const work=makeBuffer(base.canvas.width,base.canvas.height);
+        if(!work) return null;
+        const ctx=work.ctx; ctx.drawImage(base.canvas,0,0);
+        ctx.setTransform(scale,0,0,scale,0,0);
+        const paintDonor=d=>{
+            const b=d.item.rect;
+            const back=softCanvas(softBase(base,d.blur,scale));
+            if(!back) return false;
+            ctx.save();
+            try {
+                ctx.beginPath(); ctx.roundRect(b.left,b.top,b.width,b.height,d.radii); ctx.clip();
+                ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.drawImage(back,0,0); ctx.restore();
+                if(!fillMaterial(ctx,d.item)) return false;
+                ctx.drawImage(d.snapshot.bitmap,b.left,b.top,b.width,b.height);
+                return true;
+            } finally {ctx.restore();}
+        };
+        for(const d of donors) if(!d.inside && !paintDonor(d)) return null;
+        if(shade) {ctx.fillStyle=shade;ctx.fillRect(0,0,work.canvas.width/scale,work.canvas.height/scale);}
+        for(const d of donors) if(d.inside && !paintDonor(d)) return null;
+        for(const item of sample) {
+            if(!item) continue;
+            const b=item.rect;
+            ctx.save();
+            try {
+                if(item.transform && item.transform!=='none') {
+                    const m=new DOMMatrix(item.transform), x=b.left+b.width/2, y=b.top+b.height/2;
+                    ctx.translate(x,y);ctx.transform(m.a,m.b,m.c,m.d,m.e,m.f);ctx.translate(-x,-y);
+                }
+                ctx.beginPath();
+                if(item.radius.includes('%')) ctx.ellipse(b.left+b.width/2,b.top+b.height/2,b.width/2,b.height/2,0,0,Math.PI*2);
+                else ctx.roundRect(b.left,b.top,b.width,b.height,parseFloat(item.radius)||0);
+                ctx.clip(); if(!fillMaterial(ctx,item)) return null;
+            } finally {ctx.restore();}
+        }
+        return blurredPixels(work,blur,scale);
+    }
+    function currentDonors(host,geometry,others,dialog) {
+        const donors=[];
+        for(const donor of others) {
+            if(donor.el===host || !intersects(donor.rect,geometry) || !behind(donor,host,geometry)) continue;
+            const item=captureBox(donor.el), snapshot=item && panelSnapshot(donor,host);
+            if(!snapshot || snapshot.live.some(r=>intersects(geometry,box(donor.rect.left+r.left,donor.rect.top+r.top,r.width,r.height)))) return null;
+            const n=parseFloat(donor.s.getPropertyValue('--SmartThemeBlurStrength'));
+            donors.push({item,snapshot,blur:Number.isFinite(n)?Math.max(0,Math.min(30,n)):10,
+                inside:dialog && donor.el.closest('dialog[open]')===dialog,
+                radii:getRadii(donor.s,item.rect.width,item.rect.height)});
+        }
+        return donors;
+    }
+    function hideEdge(layer) {
+        if(layer.edge && !layer.edge.hidden) layer.edge.hidden=true;
+        layer.key='';
+    }
+    function fillAlpha(color) {
+        color=color?.trim();
+        if(!color || color==='transparent') return 0;
+        if(alphaCache.has(color)) return alphaCache.get(color);
+        colorBuffer??=makeBuffer(1,1);
+        if(!colorBuffer) return 0;
+        const ctx=colorBuffer.ctx;
+        ctx.clearRect(0,0,1,1); ctx.fillStyle='transparent'; ctx.fillStyle=color;
+        ctx.fillRect(0,0,1,1);
+        const alpha=ctx.getImageData(0,0,1,1).data[3]/255;
+        if(alphaCache.size>=24) alphaCache.clear();
+        alphaCache.set(color,alpha);
+        return alpha;
     }
     function paintSurface(entry,scene,others) {
         const {el:host,rect,s}=entry;
         let layer=surfaces.get(host);
-        if(layer?.outer && layer.outer.parentNode!==host) {drop(host,layer); layer=null;}
-        if(!layer) layer=createLayer(host);
-        const w=nativeBackdrop ? host.offsetWidth : host.clientWidth;
-        const h=nativeBackdrop ? host.offsetHeight : host.clientHeight;
-        if(w<2 || h<2) {if(layer.outer) showLocal(layer,false); return;}
+        if(layer?.edge && layer.edge.parentNode!==host) {drop(host,layer);layer=null;}
+        if(!layer) layer=nativeBackdrop?createLayer(host):createLocal(host);
+        const w=nativeBackdrop?host.offsetWidth:host.clientWidth, h=nativeBackdrop?host.offsetHeight:host.clientHeight;
+        if(w<2 || h<2) {hideEdge(layer);return;}
         const radii=getRadii(s,w,h);
-        const userBlur=parseFloat(s.getPropertyValue('--SmartThemeBlurStrength'));
-        const blur=Number.isFinite(userBlur)?Math.max(0,Math.min(30,userBlur)):10;
-        const pad=nativeBackdrop ? 0 : Math.ceil(3*blur+TRAVEL+2);
-        if(!setGeometry(layer,w,h,radii,pad)) {if(layer.outer) showLocal(layer,false); return;}
-        if(nativeBackdrop) return;
-        const sx=rect.width/(host.offsetWidth||w), sy=rect.height/(host.offsetHeight||h);
+        if(nativeBackdrop) {setGeometry(layer,w,h,radii);return;}
+        if(!layer.ctx || entry.moving || scene.transition) {hideEdge(layer);return;}
+        const n=parseFloat(s.getPropertyValue('--SmartThemeBlurStrength'));
+        const blur=Number.isFinite(n)?Math.max(0,Math.min(30,n)):10;
+        const sx=rect.width/(host.offsetWidth||w),sy=rect.height/(host.offsetHeight||h);
         const surface=box(rect.left+host.clientLeft*sx,rect.top+host.clientTop*sy,w*sx,h*sy);
-        const g={w,h,sx,sy,surface,left:surface.left-pad*sx,top:surface.top-pad*sy,
-            right:surface.right+pad*sx,bottom:surface.bottom+pad*sy};
-        // WebKit can report rubber-band offsets outside the scrollable range.
-        // The decorative box must never lengthen an overflowing menu.
-        const overflowX=Math.max(0,host.scrollWidth-w), overflowY=Math.max(0,host.scrollHeight-h);
-        const left=s.direction==='rtl'?Math.max(-overflowX,Math.min(0,host.scrollLeft)):
-            Math.min(overflowX,Math.max(0,host.scrollLeft));
-        fit(layer.outer,left,Math.min(overflowY,Math.max(0,host.scrollTop)),w,h);
-        style(layer.outer,'border-radius',radii.map(px).join(' '));
-        const sample=host.matches('.clr-material-tile');
+        const pad=3*blur+TRAVEL+2;
+        const g={surface,left:surface.left-pad*sx,top:surface.top-pad*sy,right:surface.right+pad*sx,bottom:surface.bottom+pad*sy};
         const chat=scene.chat;
-        if(!sample && scene.unavailableChat && intersects(g,scene.unavailableChat)) {showLocal(layer,false); return;}
-        if(!sample && chat?.live.length) {
-            const dy=chat.anchor-chat.source.scrollTop;
-            if(chat.live.some(r=>{
-                const current=box(r.left,r.top+dy,r.width,r.height);
-                return intersects(g,current) && intersects(chat.view,current);
-            })) {
-                showLocal(layer,false); return;
-            }
+        if(scene.unavailableChat && intersects(g,scene.unavailableChat)) {hideEdge(layer);return;}
+        if(chat?.live.some(r=>{
+            const current=box(r.left,r.top+chat.anchor-chat.source.scrollTop,r.width,r.height);
+            return intersects(g,current) && intersects(chat.view,current);
+        })) {hideEdge(layer);return;}
+        const scale=Math.min(1.25,devicePixelRatio||1,3.6/Math.max(blur,1),1024/innerWidth,1600/innerHeight);
+        const base=sceneBuffer(scene,scale);
+        if(!base) {hideEdge(layer);return;}
+        const dialog=host.closest('dialog[open]'), donors=currentDonors(host,g,others,dialog);
+        if(!donors) {hideEdge(layer);return;}
+        const shade=isModal(dialog)?getComputedStyle(dialog,'::backdrop').backgroundColor:'';
+        const sample=host.matches('.clr-material-tile')?previewScene(host):[];
+        const resolution=Math.max(.65,Math.min(1.25,scale*1.6));
+        const shape=[w,h,...radii,resolution].join('/');
+        const key=JSON.stringify([base.key,shape,surface.left,surface.top,sx,sy,strength,blur,shade,
+            s.backgroundColor,s.getPropertyValue('--SmartThemeBlurTintColor'),
+            ...donors.map(d=>[d.snapshot.serial,d.item.rect.left,d.item.rect.top,d.item.color,d.item.image,d.blur]),
+            ...sample.map(a=>[a.rect.left,a.rect.top,a.rect.width,a.rect.height,a.image,a.color,a.transform])]);
+        const maxX=Math.max(0,host.scrollWidth-w),maxY=Math.max(0,host.scrollHeight-h);
+        const left=s.direction==='rtl'?Math.max(-maxX,Math.min(0,host.scrollLeft)):Math.max(0,Math.min(maxX,host.scrollLeft));
+        fit(layer.edge,left,Math.max(0,Math.min(maxY,host.scrollTop)),w,h);
+        if(layer.key===key && !layer.edge.hidden) return;
+        if(layer.shape!==shape) {
+            layer.stencil=rimStencil(layer.ctx,w,h,radii,resolution);
+            layer.edge.width=layer.stencil.image.width; layer.edge.height=layer.stencil.image.height;
+            layer.shape=shape;
         }
-        const front=sample?[]:lowerGlass(host,g,others);
-        if(!front) {showLocal(layer,false); return;}
-        style(layer.scene,'filter','blur('+blur+'px) saturate(1.35) url("#'+layer.id+'")');
-        style(layer.base,'background-color',scene.clear);
-        addBacks(layer,scene.walls,g);
-        if(!paintChat(layer,scene.chat,g)) {showLocal(layer,false); return;}
-        const dialog=host.closest('dialog[open]');
-        if(isModal(dialog)) {
-            const shade=getComputedStyle(dialog,'::backdrop').backgroundColor;
-            if(shade) front.push(solid(box(g.left,g.top,g.right-g.left,g.bottom-g.top),shade));
-        }
-        if(sample) {
-            const panel=captureBox(dialog);
-            if(panel) front.push(panel);
-            front.push(...previewScene(host));
-        }
-        addBacks(layer,front,g,true);
-        // Existing fills are drawn after the bent background, exactly once.
-        // The owner still draws its original border, shadow, text and icons.
-        style(layer.tint,'background-color',s.backgroundColor);
-        style(layer.tint,'background-image',s.backgroundImage);
-        style(layer.tint,'background-size',s.backgroundSize);
-        style(layer.tint,'background-position',s.backgroundPosition);
-        style(layer.tint,'background-repeat',s.backgroundRepeat);
-        // The complete backing covers inset lighting painted by the host.
-        // Keep only the inset shadows here; outer shadows belong to its border.
-        const inset=(s.boxShadow||'').split(/,(?![^()]*\))/).filter(shadow=>/\binset\b/.test(shadow)).join(',');
-        style(layer.tint,'border-radius','inherit');
-        style(layer.tint,'box-shadow',inset||'none');
-        showLocal(layer,true);
+        const src=sourceFor(base,blur,scale,donors,shade,sample);
+        if(!src) {hideEdge(layer);return;}
+        // Tint and inset lighting are owned by the original host. Its fill
+        // attenuates the correction just as it attenuates the native backdrop.
+        const transmission=1-Math.max(fillAlpha(s.backgroundColor),fillAlpha(s.getPropertyValue('--SmartThemeBlurTintColor')));
+        renderRim(layer.stencil,src,{left:surface.left,top:surface.top,sx,sy},strength,transmission);
+        layer.ctx.putImageData(layer.stencil.image,0,0);
+        layer.key=key;
+        if(layer.edge.hidden) layer.edge.hidden=false;
     }
 
     function schedule() {
@@ -796,46 +970,34 @@ function createCLGGlassRenderer() {
             if(rect.width<6 || rect.height<6 || !intersects(rect,view)) continue;
             const s=getComputedStyle(el);
             if(s.visibility!=='visible' || Number(s.opacity)===0) continue;
-            visible.push({el,rect,s});
+            visible.push({el,rect,s,moving:!nativeBackdrop && hasMotion(el)});
         }
         const active=new Set(visible.map(e=>e.el));
         for(const [host,layer] of surfaces) if(!active.has(host)) drop(host,layer);
         let scene;
         if(!nativeBackdrop && visible.length) {
-            const bodyColor=getComputedStyle(document.body).backgroundColor;
-            const htmlColor=getComputedStyle(document.documentElement).backgroundColor;
-            const transparent=c=>!c || c==='transparent' || c==='rgba(0, 0, 0, 0)';
-            scene={walls:wallpaperScene(),chat:chatSnapshot(),clear:!transparent(bodyColor)?bodyColor:
-                !transparent(htmlColor)?htmlColor:getComputedStyle(document.body).getPropertyValue('--clg-mode').trim()==='light'?'#fff':'#101114'};
-            if(!scene.chat) {
-                const b=document.getElementById('chat')?.getBoundingClientRect();
-                if(b?.width && b.height) scene.unavailableChat=b;
+            scene={transition:visible.some(v=>v.moving && v.el.closest('dialog[open]'))};
+            if(!scene.transition && visible.some(v=>!v.moving)) {
+                const body=getComputedStyle(document.body), root=getComputedStyle(document.documentElement);
+                const transparent=c=>!c || c==='transparent' || c==='rgba(0, 0, 0, 0)';
+                scene.clear=!transparent(body.backgroundColor)?body.backgroundColor:
+                    !transparent(root.backgroundColor)?root.backgroundColor:body.getPropertyValue('--clg-mode').trim()==='light'?'#fff':'#101114';
+                scene.buffers=new Map();
+                scene.walls=wallpaperScene();
+                scene.chat=chatSnapshot();
+                if(!scene.chat) {
+                    const b=document.getElementById('chat')?.getBoundingClientRect();
+                    if(b?.width && b.height) scene.unavailableChat=b;
+                }
             }
         }
         for(const entry of visible) paintSurface(entry,scene,visible);
-        if(!nativeBackdrop && visible.some(({el})=>[el,el.parentElement].some(node=>
-            node?.getAnimations?.().some(anim=>anim.playState==='running' && Number.isFinite(anim.effect?.getComputedTiming().endTime))))) schedule();
+        if(visible.some(entry=>entry.moving)) schedule();
         if(!nativeBackdrop && document.querySelector('.clg-wallpaper-crossfade')?.getAnimations?.().some(a=>a.playState==='running')) schedule();
     }
     function invalidate() {revision++; strip=null; schedule();}
     function onScroll(event) {
-        if(strip && event.target===strip.source) {
-            let anchored=true;
-            const distance=Math.abs(strip.source.scrollTop-strip.anchor);
-            if(distance>strip.guard) {
-                // A jump to a distant message has already exhausted the old
-                // buffer. Re-anchor before showing that part of the chat.
-                cancelAnimationFrame(frame); frame=0; paint(); return;
-            }
-            // Older engines can still move the whole glass image in the scroll
-            // event, before the deferred pass that refills the offscreen strip.
-            for(const layer of surfaces.values()) {
-                if(strip.source.contains(layer.host)) anchored=false;
-                if(layer.scrollScale && !layer.outer?.hidden && !layer.chatClip?.hidden)
-                    pinInk(layer,strip,layer.scrollScale);
-            }
-            if(anchored && !strip.live.length && distance<=strip.guard*.5 && strip.source.scrollLeft===strip.scrollLeft) return;
-        } else {
+        if(!strip || event.target!==strip.source) {
             const msg=event.target?.closest?.('#chat > .mes') || event.target?.closest?.('#chat > .welcomePanel');
             if(msg && !owned(event.target)) {textCache.delete(msg); strip=null;}
             panelRevision++;
@@ -883,7 +1045,9 @@ function createCLGGlassRenderer() {
         document.fonts?.removeEventListener('loadingdone',invalidate);
         for(const [host,layer] of surfaces) drop(host,layer);
         defs?.remove(); defs=null;
-        chatPlane=strip=chatTimeline=timelineSource=null; candidates=[]; maps.clear(); textCache.clear(); panelCache.clear(); dirtyList=true;
+        for(const item of imageCache.values()) item.img.onload=item.img.onerror=null;
+        imageCache.clear(); wallCache.clear(); baseCache.clear(); alphaCache.clear();
+        colorBuffer=chatPlane=strip=null; candidates=[]; maps.clear(); textCache.clear(); panelCache.clear(); dirtyList=true;
     }
     function update(value) {
         strength=Math.max(0,Math.min(1,Number(value)||0));
@@ -4738,7 +4902,7 @@ function createCLGWallpaperController({context, document:doc=globalThis.document
 
 
 /* MODULE: core.js */
-/* Clear Liquid Glass 3.1.0 · integrated runtime. */
+/* Clear Liquid Glass 3.1.1 · integrated runtime. */
 const CLG_KEY = 'clear_liquid_glass';
 const CLG_NATIVE = [
     ['ai-config-button','生成设置','sliders'],
@@ -5099,7 +5263,7 @@ async function clgInitialize({forceEnable=false}={}) {
         clgModel=CLGProfileModel.create({profiles,mode,onPreview:clgRender,onCommit:clgCommitProfiles});
         clgNativeNeedsRefresh=false;
         clgConflict='';clgStatus='';clgCommittedRevision=legacy.refined?.revision;
-        clgViews.status.textContent='Clear Liquid Glass 3.1.0';clgSetEntries(true);
+        clgViews.status.textContent='Clear Liquid Glass 3.1.1';clgSetEntries(true);
         clgAttachNativeListeners();
         if(legacy.enabled===false&&!forceEnable)return;
         clgRenderer=createCLGRenderer({context:clgContext,onExternalChange:clgExternalChange});
@@ -5429,7 +5593,7 @@ function clgMakeUI() {
     prompt.innerHTML='<h2 id="clg-unsaved-title">保存外观修改？</h2><p>本次修改尚未保存。</p><button type="button" data-clg-choice="save">保存修改</button><button type="button" data-clg-choice="discard">放弃修改</button><button type="button" data-clg-choice="stay">继续编辑</button>';
     const notice=document.createElement('div');notice.id='clg-notice';notice.className='clg-ui';notice.setAttribute('role','status');notice.hidden=true;
     const entry=document.createElement('div');entry.id='clg-extension-settings';entry.className='clg-extension-entry';
-    entry.innerHTML='<b>Clear Liquid Glass 3.1.0</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
+    entry.innerHTML='<b>Clear Liquid Glass 3.1.1</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
     const host=clgId('extensions_settings2')||clgId('extensions_settings')||clgId('rm_extensions_block');
     if(!host)throw new Error('没有找到扩展设置容器。');
     host.append(entry);
