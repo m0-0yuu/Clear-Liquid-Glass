@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 3.1.3 · compiled presentation */
+/* Clear Liquid Glass 4.0.0 · compiled presentation */
 /* MODULE: style.css */
 /* Companion controls. The JSON theme owns native SillyTavern surfaces. */
 .clg-user-appearance-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 14px; margin-bottom: 12px; border-bottom: .5px solid var(--clg-hairline); }
@@ -2099,4 +2099,16 @@ body.clg-navigation #top-settings-holder > .drawer {
 }
 body.clg-navigation #top-settings-holder > .drawer > :is(.drawer-toggle, .drawer-content) {
     pointer-events: auto;
+}
+
+/* Swap the two pairs in the native expanded message actions. */
+body.clg-enhanced #chat .extraMesButtons > :is(.mes_create_bookmark, .mes_create_branch) {
+    order: -1;
+}
+body.clg-enhanced #chat .extraMesButtons > :is(.mes_translate, .sd_message_gen) {
+    order: 1;
+}
+body.clg-enhanced #chat .extraMesButtons > .mes_copy,
+body.clg-enhanced #chat .extraMesButtons > .mes_copy ~ * {
+    order: 2;
 }
