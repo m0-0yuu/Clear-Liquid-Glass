@@ -1,1075 +1,273 @@
-/* Clear Liquid Glass 3.1.1 · integrated appearance and manual-save runtime.
- * Build: 2026-12-07. Existing A/B theme JSON are retained.
+/* Clear Liquid Glass 2.6.4 · integrated appearance and manual-save runtime.
+ * Build: 2026-12-06. Existing A/B theme JSON are retained.
  */
-/* MODULE: glass-refraction.js
- * Distances are CSS pixels. The accepted 512 px demo uses an outward
- * displacement of 11 px at the lip, falling quadratically across 19 px.
+/* MODULE: rim-refraction.js
+ * On Apple mobile devices keep the native chat scrollport and its action rows
+ * outside SVG filtering. The independent wallpaper layers can still refract.
  */
-function createCLGGlassRenderer() {
-    const BAND = 19, TRAVEL = 11;
-    const glassSelector = [
-        '#send_form', '#options .options-content', '#extensionsMenu',
-        '#clg-toolbar > .clg-icon-button', '#top-settings-holder > .drawer > .drawer-toggle',
-        '#clg-menu[open]', '#clg-appearance-dialog[open]', '#clg-unsaved-dialog[open]',
-        '#clg-refresh-dialog[open]', '.drawer-content', '.popup:not(.transparent_dialogue_popup)',
-        '.clg-home-action-menu', '.welcomeRecent .recentChatList .recentChat',
-        '.clr-material-tile', '.clr-confirm-sheet', '#dialogue_del_mes'
-    ].join(',');
-    const svgNS = 'http://www.w3.org/2000/svg';
-    // Safari can parse a URL-valued backdrop filter without painting it.
-    // On portable engines the live backdrop remains native. Its only added
-    // layer is a transparent bitmap of the color change at the lip.
-    const nativeBackdrop = /(?:Chrome|Chromium)\//.test(navigator.userAgent) &&
-        !/iPhone|iPad|iPod/.test(navigator.userAgent) &&
-        !(navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform)) &&
-        globalThis.CSS?.supports('backdrop-filter', 'url("#clg-test")');
-    const surfaces = new Map(), maps = new Map(), textCache = new Map();
-    let candidates = [], dirtyList = true, strength = 0, frame = 0, nextId = 0;
-    let defs, changes, resize, revision = 0, chatPlane, strip;
-    const imageCache=new Map(), wallCache=new Map(), baseCache=new Map(), alphaCache=new Map();
-    let colorBuffer;
-    let wallRevision=0,rasterSerial=0;
-    let running = false, generation = 0, panelRevision = 0;
-    const panelCache = new Map();
-    const viewport = () => ({left:0, top:0, right:innerWidth, bottom:innerHeight});
-    const intersects = (a,b) => a.right>b.left && a.left<b.right && a.bottom>b.top && a.top<b.bottom;
-    const box = (x,y,w,h) => ({left:x,top:y,right:x+w,bottom:y+h,width:w,height:h});
-    const round = n => Math.round(n * 100) / 100;
-    const px = n => round(n) + 'px';
-    const owned = e => e?.closest?.('[data-clg-optical-paint]');
+const clgAppleMobileGlass = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform));
 
-    function svg(tag, attrs, parent) {
-        const el = document.createElementNS(svgNS, tag);
-        for (const [name,value] of Object.entries(attrs)) el.setAttribute(name, value);
+function createCLGRimLens({clipWallpaper = false} = {}) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const layers = new Map();
+    let svg, mapKey, mapUrl;
+
+    function svgNode(tag, attributes, parent) {
+        const el = document.createElementNS(ns, tag);
+        for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);
         parent.appendChild(el);
         return el;
     }
-    function style(el,name,value) {
-        if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name,value);
-    }
-    function fit(el,x,y,w,h) {
-        style(el,'left',px(x)); style(el,'top',px(y));
-        style(el,'width',px(w)); style(el,'height',px(h));
-    }
-    function getRadii(s,w,h) {
-        const size = (v,max) => parseFloat(v) * (v.endsWith('%') ? max / 100 : 1) || 0;
-        const radii = ['borderTopLeftRadius','borderTopRightRadius','borderBottomRightRadius','borderBottomLeftRadius']
-            .map(key => {
-                const [x,y=x] = s[key].trim().split(/\s+/);
-                return Math.min(size(x,w),size(y,h),w/2,h/2);
-            });
-        return radii.map(round);
-    }
 
-    function makeMap(w,h,radii) {
-        const key = [w,h,...radii].join('/');
-        if (maps.has(key)) {
-            const entry = maps.get(key);
-            maps.delete(key); maps.set(key,entry);
-            return entry;
-        }
+    function makeMap(w, h, r) {
+        // Red and green encode the local surface normal. Alpha selects the
+        // curved band, leaving pixels on either side entirely untouched.
         const canvas = document.createElement('canvas');
-        const scale = Math.min(1, 1280/w, 1440/h);
-        canvas.width = Math.max(1,Math.round(w*scale));
-        canvas.height = Math.max(1,Math.round(h*scale));
+        const resolution = Math.min(1, 1024 / w, 640 / h);
+        canvas.width = Math.max(1, Math.round(w * resolution));
+        canvas.height = Math.max(1, Math.round(h * resolution));
         const ctx = canvas.getContext('2d');
-        if (!ctx) return null;
-        const image = ctx.createImageData(canvas.width,canvas.height), data = image.data;
-        const band = Math.min(BAND,w/2,h/2);
-        const maxEdge = Math.max(band,...radii) + 2;
-        for (let iy=0;iy<canvas.height;iy++) {
-            const y = (iy+.5)*h/canvas.height;
-            for (let ix=0;ix<canvas.width;ix++) {
-                const x = (ix+.5)*w/canvas.width;
-                if (x>maxEdge && x<w-maxEdge && y>maxEdge && y<h-maxEdge) {
-                    ix = Math.ceil((w-maxEdge)*canvas.width/w)-1;
-                    continue;
-                }
-                const v=edgeVector(x,y,w,h,radii);
-                if(!v) continue;
-                const i=(iy*canvas.width+ix)*4;
-                data[i]=Math.round(127.5+127.5*v[0]); data[i+1]=Math.round(127.5+127.5*v[1]);
-                data[i+3]=Math.round(255*v[2]);
+        if (!ctx) return '';
+        const image = ctx.createImageData(canvas.width, canvas.height);
+        const band = Math.min(13, r);
+        for (let y = 0; y < canvas.height; ++y) {
+            const py = (y + .5) * h / canvas.height - h / 2;
+            const dy = py - Math.max(r - h / 2, Math.min(py, h / 2 - r));
+            for (let x = 0; x < canvas.width; ++x) {
+                const px = (x + .5) * w / canvas.width - w / 2;
+                const dx = px - Math.max(r - w / 2, Math.min(px, w / 2 - r));
+                if (!dx && !dy) continue;
+                const length = Math.hypot(dx, dy);
+                const depth = r - length;
+                if (depth < 0 || depth >= band) continue;
+                const bend = Math.sin(Math.PI * depth / band);
+                const i = (y * canvas.width + x) * 4;
+                image.data[i] = 127.5 + 127.5 * bend * dx / length;
+                image.data[i + 1] = 127.5 + 127.5 * bend * dy / length;
+                image.data[i + 3] = 255;
             }
         }
-        ctx.putImageData(image,0,0);
-        const url = canvas.toDataURL('image/png');
-        maps.set(key,url);
-        if (maps.size>18) maps.delete(maps.keys().next().value);
-        return url;
+        ctx.putImageData(image, 0, 0);
+        return canvas.toDataURL('image/png');
     }
 
-    // Coordinates and displacements are in CSS pixels on both rendering paths.
-    function edgeVector(x,y,w,h,radii) {
-        const band=Math.min(BAND,w/2,h/2);
-        const left=x<w/2, top=y<h/2;
-        const r=radii[top?(left?0:1):(left?3:2)];
-        const dx=r-Math.min(x,w-x), dy=r-Math.min(y,h-y);
-        const cx=Math.max(dx,0), cy=Math.max(dy,0), len=Math.hypot(cx,cy);
-        const depth=r-len-Math.min(Math.max(dx,dy),0);
-        if(depth<0 || depth>=band) return null;
-        const curve=(1-depth/band)**2;
-        return [(left?-1:1)*(len?cx/len:Number(dx>=dy))*curve,
-            (top?-1:1)*(len?cy/len:Number(dy>dx))*curve, Math.min(1,(band-depth)/3)];
-    }
-    function hasMotion(el) {
-        for(let n=el;n && n!==document.body;n=n.parentElement) {
-            if(n.getAnimations?.().some(a=>a.playState==='running' && Number.isFinite(a.effect?.getComputedTiming?.().endTime))) return true;
-        }
-        return false;
-    }
-    function createLocal(host) {
-        const edge=document.createElement('canvas');
-        edge.className='clg-optical-edge';
-        edge.hidden=true;
-        edge.setAttribute('aria-hidden','true');
-        edge.setAttribute('inert','');
-        edge.setAttribute('data-clg-optical-paint','');
-        const positioned=getComputedStyle(host).position==='static';
-        if(positioned) host.classList.add('clg-optical-position');
-        host.classList.add('clg-optical-local');
-        host.appendChild(edge);
-        const layer={host,edge,positioned,ctx:edge.getContext('2d'),key:''};
-        surfaces.set(host,layer); resize?.observe(host);
-        return layer;
-    }
-    function createLayer(host) {
-        if (!defs) {
-            defs = svg('svg', {width:0,height:0,class:'clg-optical-defs','aria-hidden':'true',
-                'data-clg-optical-paint':'',focusable:'false'},document.body);
-        }
-        const id = 'clg-optical-' + (++nextId);
-        const filter = svg('filter',{id,x:'0%',y:'0%',width:'100%',height:'100%',
-            primitiveUnits:'userSpaceOnUse','color-interpolation-filters':'sRGB'},defs);
-        const map = svg('feImage',{preserveAspectRatio:'none',result:'map'},filter);
-        const bend = svg('feDisplacementMap',{in:'SourceGraphic',in2:'map',xChannelSelector:'R',yChannelSelector:'G',result:'bent'},filter);
-        // The mask mixes two samples of one already blurred image. In the
-        // flat interior its alpha is zero and the original pixel passes through.
-        svg('feComposite',{in:'bent',in2:'map',operator:'in',result:'edge'},filter);
-        svg('feComposite',{in:'SourceGraphic',in2:'map',operator:'out',result:'flat'},filter);
-        svg('feComposite',{in:'edge',in2:'flat',operator:'arithmetic',k2:1,k3:1},filter);
-        const layer={host,filter,map,bend,id,geometry:'',amount:-1};
-        host.classList.add('clg-optical-native');
-        host.style.setProperty('--clg-optical-filter','url("#'+id+'")');
-        surfaces.set(host,layer); resize?.observe(host);
-        return layer;
-    }
-    function drop(host,layer) {
-        resize?.unobserve(host);
-        if(layer.edge) {
-            layer.edge.remove();
-            host.classList.remove('clg-optical-local');
-            if(layer.positioned) host.classList.remove('clg-optical-position');
-        } else {
-            layer.filter.remove();
-            host.classList.remove('clg-optical-native');
-            host.style.removeProperty('--clg-optical-filter');
-        }
-        surfaces.delete(host);
+    function remove(key) {
+        const layer = layers.get(key);
+        if (!layer) return;
+        layer.source.classList.remove('clg-rim-source');
+        layer.source.style.removeProperty('--clg-rim-filter');
+        if (layer.mirror) layer.source.remove();
+        layer.filter.remove();
+        layers.delete(key);
     }
 
-    // Find only the messages painted in the current scrollport. The original
-    // elements keep their IDs, events, focus, selection, and scrolling layer.
-    function visibleMessages(chat,bounds,reverse) {
-        const nodes = chat.children, result = [];
-        const row = i => nodes[reverse ? nodes.length-1-i : i];
-        let lo=0, hi=nodes.length;
-        // Native ST message rows are in document order, with possible non-row
-        // placeholders. The hot path stays logarithmic even in a long chat.
-        while (lo<hi) {
-            const mid=(lo+hi)>>>1, rect=row(mid).getBoundingClientRect();
-            if (!rect.height) { // A hidden non-message has no ordered position.
-                let probe=mid+1;
-                while (probe<hi && !row(probe).getClientRects().length) probe++;
-                if (probe===hi) { hi=mid; continue; }
-                if (row(probe).getBoundingClientRect().bottom<bounds.top) lo=probe+1;
-                else hi=mid;
-            } else if (rect.bottom<bounds.top) lo=mid+1;
-            else hi=mid;
-        }
-        for (let i=lo;i<nodes.length;i++) {
-            const el=row(i), rect=el.getBoundingClientRect();
-            if (!rect.height) continue;
-            if (rect.top>bounds.bottom) break;
-            if ((el.matches('.mes') || el.matches('.welcomePanel')) && intersects(rect,bounds)) result.push([el,rect]);
-        }
-        return result;
+    function release() {
+        for (const key of layers.keys()) remove(key);
+        svg?.remove();
+        svg = mapKey = mapUrl = null;
     }
-    function textRuns(msg,bounds,omit=null) {
-        const cached=!omit && textCache.get(msg);
-        if (cached && cached.revision===revision && Math.abs(cached.width-bounds.width)<.1 && Math.abs(cached.height-bounds.height)<.1) return cached;
-        const runs=[], images=[], glyphs=[], vectors=[], range=document.createRange();
-        const embedded=[...msg.querySelectorAll(glassSelector)];
-        const skip=el=>omit?.contains(el) || owned(el) || embedded.some(pane=>pane.contains(el));
-        const opacities=new Map([[msg,1]]);
-        function opacityOf(el) {
-            if(!el) return 1;
-            if(!opacities.has(el)) opacities.set(el,Number(getComputedStyle(el).opacity)*opacityOf(el.parentElement));
-            return opacities.get(el);
+
+    function bind(key, host, mirror) {
+        if (!svg) {
+            svg = svgNode('svg', {width:0, height:0, 'aria-hidden':'true', focusable:'false', class:'clg-optical-defs'}, document.body);
         }
-        const walker=document.createTreeWalker(msg,NodeFilter.SHOW_TEXT);
-        function appendRun(content,rect,s,opacity,shadow) {
-            if (!rect.width || !rect.height || !content.trim()) return;
-            runs.push({text:content,x:rect.left-bounds.left,y:(rect.top+rect.bottom)/2-bounds.top,
-                w:rect.width,font:[s.fontStyle,s.fontWeight,s.fontSize,s.fontFamily].join(' '),
-                color:s.color,opacity,shadow,letter:s.letterSpacing,dir:s.direction,size:parseFloat(s.fontSize),underline:s.textDecorationLine.includes('underline')});
+        const source = mirror ? document.createElement('div') : host;
+        if (mirror) {
+            source.className = 'clg-rim-wallpaper';
+            source.setAttribute('aria-hidden', 'true');
+            host.prepend(source);
         }
-        function offset(node,lineTop) {
-            let lo=0,hi=node.length;
-            while(lo<hi) {
-                const mid=(lo+hi)>>>1;
+        const filter = svgNode('filter', {id:'clg-rim-' + key, x:'0%', y:'0%', width:'100%', height:'100%',
+            primitiveUnits:'userSpaceOnUse', 'color-interpolation-filters':'sRGB'}, svg);
+        const image = svgNode('feImage', {result:'rim', preserveAspectRatio:'none'}, filter);
+        const warp = svgNode('feDisplacementMap', {in:'SourceGraphic', in2:'rim', xChannelSelector:'R', yChannelSelector:'G', result:'shifted'}, filter);
+        svgNode('feComposite', {in:'shifted', in2:'rim', operator:'in', result:'edge'}, filter);
+        if (!mirror) {
+            svgNode('feComposite', {in:'SourceGraphic', in2:'rim', operator:'out', result:'flat'}, filter);
+            const merge = svgNode('feMerge', {}, filter);
+            svgNode('feMergeNode', {in:'flat'}, merge);
+            svgNode('feMergeNode', {in:'edge'}, merge);
+        }
+        // Define the fragment at the document, not at the external CSS URL.
+        source.style.setProperty('--clg-rim-filter', 'url("#clg-rim-' + key + '")');
+        source.classList.add('clg-rim-source');
+        const layer = {source, host, mirror, filter, image, warp, geometry:'', url:''};
+        layers.set(key, layer);
+        return layer;
+    }
+
+    function render(target, rect, strength, sources) {
+        if (!target || !strength || !rect?.width || !rect.height) { release(); return; }
+        const w = Math.round(rect.width), h = Math.round(rect.height);
+        const r = Math.min(w / 2, h / 2, parseFloat(getComputedStyle(target).borderTopLeftRadius) || 0);
+        if (r < 1) { release(); return; }
+        const shape = [w,h,r].join('/');
+        if (mapKey !== shape) {
+            mapUrl = makeMap(w,h,r);
+            mapKey = shape;
+        }
+        if (!mapUrl) { release(); return; }
+        for (const [key, host, mirror] of sources) {
+            let layer = layers.get(key);
+            if (!host || layer?.host !== host || !layer?.source.isConnected) {
+                remove(key);
+                if (!host) continue;
+                layer = bind(key, host, mirror);
+            }
+            const sourceRect = layer.source.getBoundingClientRect();
+            const x = Math.round(rect.left - sourceRect.left);
+            const y = Math.round(rect.top - sourceRect.top);
+            const clip = clipWallpaper && mirror;
+            const geometry = [x,y,w,h,r,strength,clip && sourceRect.width,clip && sourceRect.height].join('/');
+            if (layer.geometry !== geometry) {
+                if (clip) {
+                    const right = sourceRect.width - x - w;
+                    const bottom = sourceRect.height - y - h;
+                    layer.source.style.clipPath = `inset(${y}px ${right}px ${bottom}px ${x}px round ${r}px)`;
+                }
+                for (const el of [layer.image,layer.warp]) {
+                    for (const [attr, v] of Object.entries({x,y,width:w,height:h})) el.setAttribute(attr,v);
+                }
+                layer.warp.setAttribute('scale', String(32 * strength));
+                layer.geometry = geometry;
+            }
+            if (layer.url !== mapUrl) {
+                layer.image.setAttributeNS('http://www.w3.org/1999/xlink','xlink:href',mapUrl);
+                layer.url = mapUrl;
+            }
+        }
+    }
+    return { render, release };
+}
+
+// Paint only the visible message glyphs crossing the glass rim. The native
+// chat scrollport and action rows never acquire a filter or duplicate nodes.
+function createMobileTextRim() {
+    const layers = new Map();
+    let strength = 0, frame = 0, observedChat;
+    const changes = new MutationObserver(schedule);
+    function schedule() {
+        if (strength && !frame) frame = requestAnimationFrame(() => { frame = 0; paint(); });
+    }
+    function remove(host, layer) {
+        layer.canvas.remove();
+        if (layer.positioned) host.classList.remove('clg-local-rim-host');
+        layers.delete(host);
+    }
+    function render(host, chat) {
+        const box = host.getBoundingClientRect();
+        const w = host.clientWidth, h = host.clientHeight;
+        if (w < 8 || h < 8 || box.bottom < 0 || box.top > innerHeight) return;
+        let layer = layers.get(host);
+        if (!layer) {
+            const canvas = document.createElement('canvas');
+            canvas.className = 'clg-local-rim';
+            canvas.setAttribute('aria-hidden','true');
+            const positioned = getComputedStyle(host).position === 'static';
+            if (positioned) host.classList.add('clg-local-rim-host');
+            host.append(canvas);
+            layer = {canvas, positioned, scene:document.createElement('canvas')};
+            layers.set(host,layer);
+        }
+        const {canvas, scene} = layer;
+        for (const c of [canvas,scene]) {
+            if (c.width !== w) c.width = w;
+            if (c.height !== h) c.height = h;
+        }
+        const top = host.scrollTop + 'px';
+        if (canvas.style.top !== top) canvas.style.top = top;
+        const ink = scene.getContext('2d'), out = canvas.getContext('2d');
+        if (!ink || !out) return;
+        ink.clearRect(0,0,w,h);
+        out.clearRect(0,0,w,h);
+        const left = box.left + host.clientLeft, upper = box.top + host.clientTop;
+        const band = Math.min(14, w/4, h/4);
+        const messages = new Set();
+        for (let y = 1; y < h + 30; y += 30) {
+            const nodes = document.elementsFromPoint(left + w/2, upper + Math.min(y,h-1));
+            const msg = nodes.find(n => n.matches('#chat .mes'));
+            if (msg) messages.add(msg);
+        }
+        const range = document.createRange();
+        function firstOffset(node, condition) {
+            let lo = 0, hi = node.length;
+            while (lo < hi) {
+                const mid = (lo+hi) >>> 1;
                 range.setStart(node,mid); range.setEnd(node,mid+1);
-                if(range.getBoundingClientRect().top<lineTop-.6) lo=mid+1;
-                else hi=mid;
+                if (condition(range.getBoundingClientRect())) hi = mid;
+                else lo = mid+1;
             }
             return lo;
         }
-        for (let node; (node=walker.nextNode());) {
-            if (!node.data.trim() || skip(node.parentElement) || node.parentElement.closest('script,style,textarea,select,svg,button[hidden]')) continue;
-            range.selectNodeContents(node);
-            const lines=[...range.getClientRects()].filter(b=>b.width && b.height);
-            if (!lines.length) continue;
-            const s=getComputedStyle(node.parentElement);
-            if (s.visibility!=='visible') continue;
-            const opacity=opacityOf(node.parentElement);
-            if(!opacity) continue;
-            // A computed shadow has an absolute color followed by its offsets
-            // and blur. The theme's primary text shadow also belongs in glass.
-            const shadow=/^(.*?)\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+([\d.]+)px(?:,|$)/.exec(s.textShadow||'');
-            for (let i=0;i<lines.length;i++) {
-                const start=i ? offset(node,lines[i].top) : 0;
-                const end=i+1<lines.length ? offset(node,lines[i+1].top) : node.length;
-                let content=node.data.slice(start,end);
-                if (!s.whiteSpace.startsWith('pre')) content=content.replace(/\s+/g,' ');
-                appendRun(content,lines[i],s,opacity,shadow);
-            }
-        }
-        for (const img of msg.querySelectorAll('img')) {
-            if (skip(img)) continue;
-            const b=img.getBoundingClientRect();
-            if (!b.width || !b.height) continue;
-            const s=getComputedStyle(img);
-            if (s.visibility==='visible' && safeAsset(img.currentSrc||img.src)) images.push({img,x:b.left-bounds.left,y:b.top-bounds.top,
-                w:b.width,h:b.height,r:getRadii(s,b.width,b.height)[0],fit:s.objectFit});
-        }
-        // Font icons have no text nodes. Paint their visible glyph, including
-        // the native message actions, into the same background as the message.
-        for(const el of msg.querySelectorAll('[class*="fa-"], .mes_button, .menu_button')) {
-            if(skip(el)) continue;
-            const b=el.getBoundingClientRect();
-            if(!b.width || !b.height || !intersects(b,bounds)) continue;
-            const p=getComputedStyle(el,'::before');
-            const match=/^(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')(?:\s*\/.*)?$/.exec(p.content);
-            const content=match?.[1]??match?.[2];
-            if(!content || p.visibility!=='visible' || p.display==='none') continue;
-            const opacity=opacityOf(el)*Number(p.opacity);
-            if(!opacity) continue;
-            const text=content.replace(/\\([\da-f]{1,6})\s?/gi,(_,hex)=>String.fromCodePoint(Math.min(parseInt(hex,16),0x10ffff)));
-            glyphs.push({text,x:(b.left+b.right)/2-bounds.left,y:(b.top+b.bottom)/2-bounds.top,
-                w:b.width,font:[p.fontStyle,p.fontWeight,p.fontSize,p.fontFamily].join(' '),color:p.color,opacity});
-        }
-        if(typeof Path2D==='function') {
-            for(const el of msg.querySelectorAll('svg :is(path,circle,ellipse,line,polyline,polygon,rect)')) {
-                if(skip(el) || el.closest('defs,mask,clipPath,symbol')) continue;
-                const matrix=el.getScreenCTM(), s=getComputedStyle(el);
-                if(!matrix || s.visibility!=='visible' || !intersects(el.ownerSVGElement.getBoundingClientRect(),bounds)) continue;
-                const path=vectorPath(el);
-                if(!path) continue;
-                vectors.push({path,matrix:[matrix.a,matrix.b,matrix.c,matrix.d,matrix.e-bounds.left,matrix.f-bounds.top],
-                    fill:s.fill,rule:s.fillRule,stroke:s.stroke,width:parseFloat(s.strokeWidth)||1,cap:s.strokeLinecap,
-                    join:s.strokeLinejoin,opacity:opacityOf(el),fillAlpha:Number(s.fillOpacity),strokeAlpha:Number(s.strokeOpacity)});
-            }
-        }
-        const result={runs,images,glyphs,vectors,width:bounds.width,height:bounds.height,revision};
-        if (!omit) {
-            textCache.delete(msg); textCache.set(msg,result);
-            if(textCache.size>48) textCache.delete(textCache.keys().next().value);
-        }
-        return result;
-    }
-    function vectorPath(el) {
-        const n=key=>parseFloat(el.getAttribute(key))||0;
-        if(el.localName==='path') return new Path2D(el.getAttribute('d')||'');
-        const path=new Path2D();
-        switch(el.localName) {
-            case 'circle': path.arc(n('cx'),n('cy'),Math.max(0,n('r')),0,Math.PI*2); break;
-            case 'ellipse': path.ellipse(n('cx'),n('cy'),Math.max(0,n('rx')),Math.max(0,n('ry')),0,0,Math.PI*2); break;
-            case 'line': path.moveTo(n('x1'),n('y1')); path.lineTo(n('x2'),n('y2')); break;
-            case 'rect': path.roundRect(n('x'),n('y'),n('width'),n('height'),Math.max(0,n('rx')||n('ry'))); break;
-            case 'polyline': case 'polygon':
-                for(let i=0;i<el.points.numberOfItems;i++) {
-                    const pt=el.points.getItem(i);
-                    if(i) path.lineTo(pt.x,pt.y); else path.moveTo(pt.x,pt.y);
+        for (const msg of messages) {
+            const body = msg.querySelector('.mes_text');
+            if (!body || !chat.contains(body)) continue;
+            const walker = document.createTreeWalker(body,NodeFilter.SHOW_TEXT);
+            for (let node; (node = walker.nextNode());) {
+                if (!node.textContent.trim()) continue;
+                range.selectNodeContents(node);
+                const rects = range.getClientRects();
+                const lines = [...rects].filter(b => b.width && b.bottom > upper && b.top < upper+h &&
+                    b.right > left && b.left < left+w && (b.top < upper+band+10 || b.bottom > upper+h-band-10 ||
+                    b.left < left+band+10 || b.right > left+w-band-10));
+                if (!lines.length) continue;
+                const s = getComputedStyle(node.parentElement);
+                ink.font = [s.fontStyle,s.fontWeight,s.fontSize,s.fontFamily].join(' ');
+                ink.fillStyle = s.color;
+                ink.textBaseline = 'middle';
+                for (const b of lines) {
+                    const start = rects.length === 1 ? 0 : firstOffset(node,r => r.top >= b.top-1);
+                    const end = rects.length === 1 ? node.length : firstOffset(node,r => r.top > b.top+1);
+                    const line = node.data.slice(start,end).replace(/\s+/g,' ');
+                    if (line) ink.fillText(line,b.left-left,(b.top+b.bottom)/2-upper,b.width);
                 }
-                if(el.localName==='polygon') path.closePath();
-                break;
-            default: return null;
-        }
-        return path;
-    }
-    function drawImageBox(c,item,x,y) {
-        const {img,w,h,r,fit}=item, sw=img.naturalWidth, sh=img.naturalHeight;
-        if (!img.complete || !sw || !sh) return;
-        c.save(); c.beginPath(); c.roundRect(x,y,w,h,r); c.clip();
-        if (fit==='cover' || fit==='contain') {
-            const s=(fit==='cover'?Math.max:Math.min)(w/sw,h/sh);
-            c.drawImage(img,x+(w-sw*s)/2,y+(h-sh*s)/2,sw*s,sh*s);
-        } else c.drawImage(img,x,y,w,h);
-        c.restore();
-    }
-    function drawContent(c,{runs,images,glyphs,vectors},x,y,baselines) {
-        c.save();
-        c.textBaseline='alphabetic';
-        for (const item of images) drawImageBox(c,item,x+item.x,y+item.y);
-        for (const run of runs) {
-            c.font=run.font; c.fillStyle=run.color; c.direction=run.dir;
-            c.globalAlpha=run.opacity;
-            c.shadowColor=run.shadow ? run.shadow[1] : 'transparent';
-            if(run.shadow) {
-                c.shadowOffsetX=Number(run.shadow[2]); c.shadowOffsetY=Number(run.shadow[3]); c.shadowBlur=Number(run.shadow[4]);
-            }
-            c.textAlign='left';
-            if ('letterSpacing' in c) c.letterSpacing=run.letter==='normal'?'0px':run.letter;
-            if(!baselines.has(run.font)) {
-                const m=c.measureText('Mg');
-                const offset=Number.isFinite(m.fontBoundingBoxAscent) ?
-                    (m.fontBoundingBoxAscent-m.fontBoundingBoxDescent)/2 : run.size*.34;
-                baselines.set(run.font,offset);
-            }
-            const baseline=y+run.y+baselines.get(run.font);
-            c.fillText(run.text,x+run.x,baseline,run.w);
-            if (run.underline) c.fillRect(x+run.x,baseline+run.size*.08,run.w,1);
-        }
-        c.restore();
-        c.save(); c.textAlign='center'; c.textBaseline='middle';
-        if('letterSpacing' in c) c.letterSpacing='0px';
-        for(const item of glyphs) {
-            c.globalAlpha=item.opacity; c.font=item.font; c.fillStyle=item.color;
-            c.fillText(item.text,x+item.x,y+item.y,item.w);
-        }
-        c.restore();
-        for(const v of vectors) {
-            c.save(); c.translate(x,y); c.transform(...v.matrix);
-            if(v.fill && v.fill!=='none') {
-                c.globalAlpha=v.opacity*v.fillAlpha; c.fillStyle=v.fill; c.fill(v.path,v.rule);
-            }
-            if(v.stroke && v.stroke!=='none') {
-                c.globalAlpha=v.opacity*v.strokeAlpha; c.strokeStyle=v.stroke;
-                c.lineWidth=v.width; c.lineCap=v.cap; c.lineJoin=v.join; c.stroke(v.path);
-            }
-            c.restore();
-        }
-    }
-    // Keep a bounded strip on either side of the viewport. Between refills
-    // scrolling reuses this offscreen bitmap when sampling the visible rim.
-    function chatSnapshot() {
-        const chat=document.getElementById('chat');
-        if(!chat || !chat.getClientRects().length) {strip=null; return null;}
-        const r=chat.getBoundingClientRect();
-        const x=Math.max(r.left,0), y=Math.max(r.top,0);
-        const view=box(x,y,Math.min(r.right,innerWidth)-x,Math.min(r.bottom,innerHeight)-y);
-        if(view.width<1 || view.height<1) {strip=null; return null;}
-        const offset=chat.scrollTop;
-        const extent=Math.max(0,chat.scrollHeight-chat.clientHeight);
-        const guard=extent ? Math.ceil(Math.min(384,Math.max(144,view.height*.48))) : 0;
-        const area=box(view.left,view.top-guard,view.width,view.height+guard*2);
-        const scale=Math.min(devicePixelRatio||1,1.25,1280/area.width,2000/area.height);
-        const key=[revision,chat.scrollLeft,extent,r.left,r.top,r.width,r.height,view.width,view.height,scale].join('/');
-        if(strip?.source===chat && key===strip.key && Math.abs(offset-strip.anchor)<=guard*.5) return strip;
-        const reverse=getComputedStyle(chat).flexDirection==='column-reverse';
-        if(!chatPlane) chatPlane=document.createElement('canvas');
-        const w=Math.ceil(area.width*scale), h=Math.ceil(area.height*scale);
-        // Resizing also restores the origin-clean state after a redirected image.
-        chatPlane.width=w;
-        if(chatPlane.height!==h) chatPlane.height=h;
-        const c=chatPlane.getContext('2d');
-        if(!c) {strip=null; return null;}
-        c.setTransform(w/area.width,0,0,h/area.height,0,0);
-        c.clearRect(0,0,area.width,area.height);
-        const baselines=new Map(), live=[];
-        for(const [msg,m] of visibleMessages(chat,area,reverse)) {
-            const mx=m.left-area.left, my=m.top-area.top;
-            c.fillStyle=getComputedStyle(msg).backgroundColor;
-            c.fillRect(mx,my,m.width,m.height);
-            drawContent(c,textRuns(msg,m),mx,my,baselines);
-            for(const widget of msg.querySelectorAll('iframe,video,canvas,textarea,img')) {
-                if(owned(widget) || (widget.matches('img') && safeAsset(widget.currentSrc||widget.src))) continue;
-                const b=widget.getBoundingClientRect();
-                if(b.width && b.height && intersects(b,area)) live.push(b);
             }
         }
-        strip={key,source:chat,image:chatPlane,view,area,guard,anchor:offset,scrollLeft:chat.scrollLeft,extent,reverse,
-            generation:++generation,live,tint:getComputedStyle(chat).backgroundColor};
-        return strip;
-    }
-
-    function captureBox(el) {
-        if (!el) return null;
-        const s=getComputedStyle(el), rect=el.getBoundingClientRect();
-        if (!rect.width || !rect.height || s.visibility!=='visible' || Number(s.opacity)===0) return null;
-        return {rect,image:s.backgroundImage,color:s.backgroundColor,size:s.backgroundSize,
-            position:s.backgroundPosition,repeat:s.backgroundRepeat,blend:s.backgroundBlendMode,
-            opacity:s.opacity,radius:s.borderRadius,filter:s.filter};
-    }
-    function wallpaperScene() {
-        const items=[];
-        const add=el=>{const item=captureBox(el); if (item) items.push(item);};
-        const walls=[document.getElementById('bg1'),document.getElementById('bg2')].filter(Boolean);
-        walls.sort((a,b)=>(parseInt(getComputedStyle(a).zIndex)||0)-(parseInt(getComputedStyle(b).zIndex)||0));
-        for (const el of walls) {
-            add(el);
-            for (const child of el.querySelectorAll(':scope > .clg-wallpaper-crossfade, :scope > .clg-wallpaper-veil')) add(child);
+        // Concentric rounded bands keep a continuous contour through corners.
+        // Bound the displacement gradient below one to avoid folding strokes.
+        const r = Math.min(parseFloat(getComputedStyle(host).borderTopLeftRadius)||0,w/2,h/2);
+        for (let i=0; i<band; ++i) {
+            const d = Math.min(1,band-i);
+            const t = (i+d/2)/band;
+            const bend = Math.sin(Math.PI*t);
+            const shift = band*.26*strength*bend;
+            out.save();
+            out.beginPath();
+            out.roundRect(i,i,w-2*i,h-2*i,Math.max(0,r-i));
+            const j = i+d;
+            out.roundRect(j,j,w-2*j,h-2*j,Math.max(0,r-j));
+            out.clip('evenodd');
+            out.globalAlpha = .56*strength*bend*bend;
+            out.drawImage(scene,shift,shift,w-2*shift,h-2*shift,0,0,w,h);
+            out.restore();
         }
-        return items;
-    }
-    function makeBuffer(w,h) {
-        const canvas=document.createElement('canvas');
-        canvas.width=w; canvas.height=h;
-        const ctx=canvas.getContext('2d',{willReadFrequently:true});
-        return ctx?{canvas,ctx}:null;
-    }
-    function safeAsset(src) {
-        if(!src) return false;
-        try {
-            const u=new URL(src,document.baseURI);
-            return /^data:image\//i.test(u.href) ||
-                (['http:','https:','blob:'].includes(u.protocol) && u.origin===location.origin);
-        } catch {return false;}
-    }
-    function wallpaperImage(src) {
-        if(!safeAsset(src)) return null;
-        let entry=imageCache.get(src);
-        if(!entry) {
-            const img=new Image();
-            entry={img,ready:false};
-            imageCache.set(src,entry);
-            if(imageCache.size>6) imageCache.delete(imageCache.keys().next().value);
-            img.onload=()=>{entry.ready=true; wallRevision++; schedule();};
-            img.onerror=()=>{entry.ready=false; wallRevision++; schedule();};
-            img.src=src;
-        }
-        return entry.ready?entry.img:null;
-    }
-    function drawWallpaper(ctx,item) {
-        const b=item.rect, w=b.width, h=b.height;
-        ctx.save();
-        try {
-            ctx.beginPath(); ctx.rect(b.left,b.top,w,h); ctx.clip();
-            ctx.globalAlpha=Number(item.opacity);
-            ctx.fillStyle=item.color; ctx.fillRect(b.left,b.top,w,h);
-            if(item.image==='none') return true;
-            const match=/^url\((?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^)]*))\)$/.exec(item.image);
-            if(!match) return splitPaint(item.image).reverse().every(value=>paintGradient(ctx,value,b));
-            const img=wallpaperImage((match[1]??match[2]??match[3]).replace(/\\(["'\\])/g,'$1'));
-            if(!img) return false;
-            let iw=img.naturalWidth, ih=img.naturalHeight;
-            if(item.size==='cover' || item.size==='contain') {
-                const k=(item.size==='cover'?Math.max:Math.min)(w/iw,h/ih); iw*=k; ih*=k;
-            } else if(item.size==='100% 100%') {iw=w; ih=h;}
-            else if(item.size!=='auto' && item.size!=='auto auto') return false;
-            const pos=item.position.split(/\s+/);
-            const offset=(v,delta)=>v==='center'?delta*.5:v==='right'||v==='bottom'?delta:
-                v?.endsWith('%')?parseFloat(v)*delta/100:parseFloat(v)||0;
-            ctx.drawImage(img,b.left+offset(pos[0],w-iw),b.top+offset(pos[1]||'center',h-ih),iw,ih);
-            return true;
-        } finally {ctx.restore();}
-    }
-    function wallpaperBuffer(scene,scale) {
-        const width=Math.max(1,Math.ceil(innerWidth*scale)), height=Math.max(1,Math.ceil(innerHeight*scale));
-        const key=JSON.stringify([width,height,scene.clear,wallRevision,...scene.walls.map(a=>
-            [a.image,a.color,a.size,a.position,a.opacity,a.filter,a.rect.left,a.rect.top,a.rect.width,a.rect.height])]);
-        const old=wallCache.get(scale);
-        if(old?.key===key) return old.usable?old:null;
-        const wall=makeBuffer(width,height);
-        if(!wall) return null;
-        const {ctx}=wall;
-        ctx.setTransform(scale,0,0,scale,0,0);
-        ctx.fillStyle=scene.clear; ctx.fillRect(0,0,width/scale,height/scale);
-        wall.usable=scene.walls.every(item=>(!item.filter || item.filter==='none' || item.filter==='blur(0px)') && drawWallpaper(ctx,item));
-        wall.key=key; wall.serial=++rasterSerial;
-        wallCache.set(scale,wall);
-        if(wallCache.size>3) wallCache.delete(wallCache.keys().next().value);
-        return wall.usable?wall:null;
-    }
-    // The chat image is for optical measurements only. Its pixels never
-    // become a DOM child of the composer, menu, or dialog.
-    function sceneBuffer(scene,scale) {
-        if(scene.buffers.has(scale)) return scene.buffers.get(scale);
-        const wall=wallpaperBuffer(scene,scale);
-        if(!wall) {scene.buffers.set(scale,null); return null;}
-        const chat=scene.chat, scroll=chat?.source.scrollTop||0;
-        const key=[wall.serial,chat?.generation||0,scroll,scale].join('/');
-        let buffer=baseCache.get(scale);
-        if(buffer?.key!==key) {
-            if(!buffer || buffer.unreadable || buffer.canvas.width!==wall.canvas.width || buffer.canvas.height!==wall.canvas.height)
-                buffer=makeBuffer(wall.canvas.width,wall.canvas.height);
-            if(!buffer) return null;
-            const {ctx}=buffer;
-            ctx.setTransform(1,0,0,1,0,0);
-            ctx.drawImage(wall.canvas,0,0);
-            if(chat) {
-                ctx.save(); ctx.setTransform(scale,0,0,scale,0,0);
-                const v=chat.view, a=chat.area;
-                ctx.beginPath(); ctx.rect(v.left,v.top,v.width,v.height); ctx.clip();
-                ctx.fillStyle=chat.tint; ctx.fillRect(v.left,v.top,v.width,v.height);
-                ctx.drawImage(chat.image,a.left,a.top+chat.anchor-scroll,a.width,a.height);
-                ctx.restore();
-            }
-            buffer.key=key; buffer.soft=new Map();
-            baseCache.set(scale,buffer);
-            if(baseCache.size>3) baseCache.delete(baseCache.keys().next().value);
-        }
-        scene.buffers.set(scale,buffer);
-        return buffer;
-    }
-    // An opaque, reduced-resolution source is blurred before either sample
-    // is taken. Three separable box filters approximate the requested Gaussian.
-    // This also works on engines with no Canvas 2D filter support.
-    function boxPass(src,dst,w,h,r,vertical) {
-        const length=vertical?h:w, rows=vertical?w:h, step=vertical?w*4:4, divisor=2*r+1;
-        for(let line=0;line<rows;line++) {
-            const base=vertical?line*4:line*w*4, last=length-1;
-            let red=0,green=0,blue=0;
-            for(let k=-r;k<=r;k++) {
-                const n=base+Math.max(0,Math.min(last,k))*step;
-                red+=src[n]; green+=src[n+1]; blue+=src[n+2];
-            }
-            for(let k=0,p=base;k<length;k++,p+=step) {
-                dst[p]=red/divisor; dst[p+1]=green/divisor; dst[p+2]=blue/divisor; dst[p+3]=255;
-                const a=base+Math.max(0,k-r)*step, b=base+Math.min(last,k+r+1)*step;
-                red+=src[b]-src[a]; green+=src[b+1]-src[a+1]; blue+=src[b+2]-src[a+2];
-            }
-        }
-    }
-    function blurredPixels(buffer,blur,scale) {
-        const width=buffer.canvas.width,height=buffer.canvas.height;
-        let pixels;
-        try {pixels=buffer.ctx.getImageData(0,0,width,height).data;}
-        catch {buffer.unreadable=true; return null;}
-        const sigma=blur*scale;
-        if(sigma>.35) {
-            let low=Math.floor(Math.sqrt(4*sigma*sigma+1));
-            if(low%2===0) low--;
-            const small=Math.round((3*(low+2)**2-12*sigma*sigma-3)/(4*low+4));
-            const temp=new Uint8ClampedArray(pixels.length);
-            for(let i=0;i<3;i++) {
-                const r=(low-1)/2+(i<small?0:1);
-                if(r>0) {boxPass(pixels,temp,width,height,r,false); boxPass(temp,pixels,width,height,r,true);}
-            }
-        }
-        for(let i=0;i<pixels.length;i+=4) {
-            const l=.213*pixels[i]+.715*pixels[i+1]+.072*pixels[i+2];
-            pixels[i]=1.35*pixels[i]-.35*l; pixels[i+1]=1.35*pixels[i+1]-.35*l; pixels[i+2]=1.35*pixels[i+2]-.35*l;
-        }
-        return {pixels,width,height,scale};
-    }
-    function readPixel(source,x,y,out) {
-        const {pixels,width,height,scale}=source;
-        x=Math.max(0,Math.min(width-1,x*scale-.5)); y=Math.max(0,Math.min(height-1,y*scale-.5));
-        const x0=Math.floor(x), y0=Math.floor(y), fx=x-x0, fy=y-y0;
-        const a=(y0*width+x0)*4, b=x0+1<width?a+4:a, c=y0+1<height?a+width*4:a, d=c+b-a;
-        for(let k=0;k<3;k++) out[k]=(pixels[a+k]+(pixels[b+k]-pixels[a+k])*fx)*(1-fy)+
-            (pixels[c+k]+(pixels[d+k]-pixels[c+k])*fx)*fy;
-    }
-    function rimStencil(ctx,w,h,radii,resolution) {
-        const width=Math.max(1,Math.round(w*resolution)),height=Math.max(1,Math.round(h*resolution));
-        const xs=[],ys=[],dx=[],dy=[],weights=[],offsets=[];
-        const margin=Math.max(BAND,...radii)+1;
-        for(let iy=0;iy<height;iy++) {
-            const y=(iy+.5)*h/height;
-            for(let ix=0;ix<width;ix++) {
-                const x=(ix+.5)*w/width;
-                if(y>margin && y<h-margin && x>margin && x<w-margin) {ix=Math.ceil((w-margin)*width/w)-1;continue;}
-                const v=edgeVector(x,y,w,h,radii);
-                if(!v) continue;
-                xs.push(x); ys.push(y); dx.push(v[0]); dy.push(v[1]); weights.push(v[2]); offsets.push(4*(iy*width+ix));
-            }
-        }
-        return {image:ctx.createImageData(width,height),x:Float32Array.from(xs),y:Float32Array.from(ys),
-            dx:Float32Array.from(dx),dy:Float32Array.from(dy),weight:Float32Array.from(weights),offset:Uint32Array.from(offsets)};
-    }
-    // Store only the color correction induced by refraction. For each channel,
-    // flat*(1-a) + overlay*a = bent. No optical displacement means zero alpha.
-    function renderRim(stencil,source,g,amount,transmission) {
-        const out=stencil.image.data, flat=[0,0,0], bent=[0,0,0];
-        for(let n=0;n<stencil.offset.length;n++) {
-            const p=stencil.offset[n], x=g.left+stencil.x[n]*g.sx, y=g.top+stencil.y[n]*g.sy;
-            readPixel(source,x,y,flat);
-            readPixel(source,x+amount*TRAVEL*stencil.dx[n]*g.sx,y+amount*TRAVEL*stencil.dy[n]*g.sy,bent);
-            let alpha=0, change=0;
-            for(let k=0;k<3;k++) {
-                const d=bent[k]-flat[k];
-                change=Math.max(change,Math.abs(d));
-                if(d>0) alpha=Math.max(alpha,d/Math.max(1,255-flat[k]));
-                if(d<0) alpha=Math.max(alpha,-d/Math.max(1,flat[k]));
-            }
-            if(change<.65 || !alpha) {out[p+3]=0; continue;}
-            for(let k=0;k<3;k++) out[p+k]=flat[k]+(bent[k]-flat[k])/alpha;
-            out[p+3]=255*Math.min(alpha,change/12)*stencil.weight[n]*transmission;
-        }
-    }
-    function setGeometry(layer,w,h,radii) {
-        const key=[w,h,...radii].join('/');
-        if(layer.geometry!==key) {
-            const url=makeMap(w,h,radii);
-            if(!url) return;
-            const margin=TRAVEL+2;
-            layer.filter.setAttribute('filterUnits','userSpaceOnUse');
-            for(const [k,v] of Object.entries({x:-margin,y:-margin,width:w+2*margin,height:h+2*margin})) layer.filter.setAttribute(k,v);
-            layer.map.setAttribute('x',0); layer.map.setAttribute('y',0);
-            layer.map.setAttribute('width',w); layer.map.setAttribute('height',h);
-            layer.map.setAttribute('href',url);
-            layer.map.setAttributeNS('http://www.w3.org/1999/xlink','xlink:href',url);
-            layer.geometry=key;
-        }
-        if(layer.amount!==strength) {layer.bend.setAttribute('scale',2*TRAVEL*strength);layer.amount=strength;}
-    }
-    function previewScene(host) {
-        const sample=host.closest('.clr-material-sample');
-        if (!sample) return [];
-        const scene=sample.querySelector('.clg-sample-scene'),orb=scene?.querySelector('.clr-material-orb');
-        const items=[captureBox(sample),captureBox(scene)].filter(Boolean);
-        if (orb && scene) {
-            const item=captureBox(orb);
-            if (item) {
-                const base=scene.getBoundingClientRect();
-                const sx=base.width/scene.offsetWidth||1, sy=base.height/scene.offsetHeight||1;
-                item.rect=box(base.left+orb.offsetLeft*sx,base.top+orb.offsetTop*sy,orb.offsetWidth*sx,orb.offsetHeight*sy);
-                item.transform=getComputedStyle(orb).transform;
-                items.push(item);
-            }
-        }
-        return items;
-    }
-
-    // Offscreen sampling of an underlying field never inserts its value into the UI.
-    function fieldSnapshot(el,rect) {
-        const b=el.getBoundingClientRect(), s=getComputedStyle(el);
-        if(!b.width || !b.height || !intersects(b,rect) || s.visibility!=='visible') return null;
-        const type=el.type, multiline=el.localName==='textarea';
-        let text=el.value || el.placeholder || '';
-        if(el.localName==='select') text=el.selectedOptions[0]?.label||'';
-        if(type==='checkbox' || type==='radio') text=el.checked?'✓':'';
-        const pl=parseFloat(s.paddingLeft)||0, pt=parseFloat(s.paddingTop)||0;
-        const pr=parseFloat(s.paddingRight)||0;
-        const color=el.value || !el.placeholder ? s.color : getComputedStyle(el,'::placeholder').color;
-        return {text,x:b.left-rect.left,y:b.top-rect.top,w:b.width,h:b.height,
-            width:Math.max(0,el.clientWidth-pl-pr),left:el.clientLeft+pl-el.scrollLeft,top:el.clientTop+pt-el.scrollTop,
-            style:{fontFamily:s.fontFamily,fontSize:s.fontSize,fontStyle:s.fontStyle,fontWeight:s.fontWeight,
-                letterSpacing:s.letterSpacing,lineHeight:s.lineHeight,textAlign:s.textAlign,direction:s.direction,
-                color,whiteSpace:multiline?s.whiteSpace:'pre',overflowWrap:s.overflowWrap,wordBreak:s.wordBreak}};
-    }
-    // Reconstruct a lower pane once, including the native message controls
-    // and draft. Live third-party pixels request the native material as a unit.
-    function panelSnapshot(panel,omit) {
-        const {el,rect,s}=panel, skip=el.contains(omit)?omit:null;
-        const key=[revision,panelRevision,el.scrollTop,el.scrollLeft,rect.width,rect.height].join('/');
-        const old=panelCache.get(el);
-        if(old?.key===key && old.skip===skip) return old;
-        const bitmap=document.createElement('canvas');
-        const scale=Math.min(devicePixelRatio||1,1.5,1280/rect.width,1600/rect.height);
-        bitmap.width=Math.max(1,Math.ceil(rect.width*scale)); bitmap.height=Math.max(1,Math.ceil(rect.height*scale));
-        const c=bitmap.getContext('2d'), live=[];
-        if(!c) return null;
-        c.scale(scale,scale);
-        for(const child of el.querySelectorAll('button, .menu_button, .clr-group, .clr-preview-card, .clg-menu-native-group, .clg-menu-appearance-group')) {
-            if(skip?.contains(child) || owned(child)) continue;
-            const b=child.getBoundingClientRect();
-            if(!b.width || !b.height || !intersects(b,rect)) continue;
-            const cs=getComputedStyle(child);
-            if(cs.visibility!=='visible' || cs.backgroundColor==='rgba(0, 0, 0, 0)') continue;
-            c.fillStyle=cs.backgroundColor;
-            c.beginPath(); c.roundRect(b.left-rect.left,b.top-rect.top,b.width,b.height,getRadii(cs,b.width,b.height)); c.fill();
-        }
-        drawContent(c,textRuns(el,rect,skip||omit),0,0,new Map());
-        for(const child of el.querySelectorAll('textarea,select,input:not([type="password"]):not([type="hidden"])')) {
-            if(skip?.contains(child) || owned(child)) continue;
-            const field=fieldSnapshot(child,rect);
-            if(field) paintField(c,field);
-        }
-        for(const child of el.querySelectorAll('iframe,video,canvas,input[type="password"]')) {
-            if(skip?.contains(child) || owned(child)) continue;
-            const b=child.getBoundingClientRect();
-            if(b.width && b.height && intersects(b,rect) && getComputedStyle(child).visibility==='visible')
-                live.push(box(b.left-rect.left,b.top-rect.top,b.width,b.height));
-        }
-        const result={key,skip,bitmap,live,serial:++rasterSerial};
-        panelCache.delete(el); panelCache.set(el,result);
-        if(panelCache.size>4) panelCache.delete(panelCache.keys().next().value);
-        return result;
-    }
-    function isModal(dialog) {
-        return dialog && (globalThis.CSS?.supports('selector(:modal)') ? dialog.matches(':modal') : dialog.open);
-    }
-    function behind(lower,upper,g) {
-        if(lower.el.contains(upper)) return true;
-        if(upper.contains(lower.el)) return false;
-        const rect=lower.rect;
-        if(intersects(rect,g.surface)) {
-            const x=(Math.max(rect.left,g.surface.left)+Math.min(rect.right,g.surface.right))/2;
-            const y=(Math.max(rect.top,g.surface.top)+Math.min(rect.bottom,g.surface.bottom))/2;
-            const hits=document.elementsFromPoint(x,y);
-            const a=hits.findIndex(e=>upper===e || upper.contains(e));
-            const b=hits.findIndex(e=>lower.el===e || lower.el.contains(e));
-            if(a>=0 || b>=0) return a>=0 && (b<0 || a<b);
-        }
-        // A nearby pane can contribute to a blur kernel without overlapping
-        // the final clip. Hit-testing cannot compare the two at such a point.
-        const upperDialog=upper.closest('dialog[open]'), lowerDialog=lower.el.closest('dialog[open]');
-        if(upperDialog!==lowerDialog) {
-            if(isModal(upperDialog) && !isModal(lowerDialog)) return true;
-            if(isModal(lowerDialog) && !isModal(upperDialog)) return false;
-        }
-        let common=upper.parentElement;
-        while(common && !common.contains(lower.el)) common=common.parentElement;
-        const level=el=>{
-            let z=0;
-            for(let n=el;n && n!==common;n=n.parentElement) {
-                const s=getComputedStyle(n);
-                if(s.zIndex!=='auto') z=parseInt(s.zIndex)||0;
-                else if(s.isolation==='isolate' || Number(s.opacity)<1 || (s.transform && s.transform!=='none') || s.position==='fixed') z=0;
-            }
-            return z;
-        };
-        const ordering=level(upper)-level(lower.el);
-        return ordering ? ordering>0 : Boolean(lower.el.compareDocumentPosition?.(upper)&4);
-    }
-    function splitPaint(value) {
-        const parts=[]; let start=0,depth=0;
-        for(let i=0;i<value.length;i++) {
-            if(value[i]==='(') depth++;
-            else if(value[i]===')') depth--;
-            else if(!depth && value[i]===',') {parts.push(value.slice(start,i).trim()); start=i+1;}
-        }
-        parts.push(value.slice(start).trim()); return parts;
-    }
-    // Computed gradients used by the material preview and by both bundled themes.
-    function paintGradient(ctx,value,b) {
-        const match=/^(repeating-)?linear-gradient\((.*)\)$/.exec(value);
-        if(!match) return false;
-        const parts=splitPaint(match[2]);
-        const deg=/^[-.\d]+deg$/.test(parts[0])?parseFloat(parts.shift()):180;
-        const angle=deg*Math.PI/180, vx=Math.sin(angle),vy=-Math.cos(angle);
-        const length=Math.max(1,Math.abs(b.width*vx)+Math.abs(b.height*vy));
-        const cx=b.left+b.width/2,cy=b.top+b.height/2;
-        const gradient=ctx.createLinearGradient(cx-vx*length/2,cy-vy*length/2,cx+vx*length/2,cy+vy*length/2);
-        const stops=[];
-        for(const part of parts) {
-            const m=/^(.*?)(?:\s+(-?[.\d]+(?:%|px)?))?(?:\s+(-?[.\d]+(?:%|px)?))?$/.exec(part);
-            if(!m) return false;
-            const position=v=>v?.endsWith('%')?parseFloat(v)/100:parseFloat(v)/length;
-            stops.push({color:m[1],at:m[2]?position(m[2]):null});
-            if(m[3]) stops.push({color:m[1],at:position(m[3])});
-        }
-        if(stops.length<2) return false;
-        stops[0].at??=0; stops[stops.length-1].at??=1;
-        let previous=0;
-        for(let i=1;i<stops.length;i++) {
-            if(stops[i].at===null) continue;
-            stops[i].at=Math.max(stops[previous].at,stops[i].at);
-            for(let j=previous+1;j<i;j++) stops[j].at=stops[previous].at+(stops[i].at-stops[previous].at)*(j-previous)/(i-previous);
-            previous=i;
-        }
-        const period=stops[stops.length-1].at-stops[0].at;
-        if(match[1] && period<1/256) return false;
-        const start=match[1]?Math.floor(-stops[0].at/period):0;
-        const end=match[1]?Math.ceil((1-stops[0].at)/period):0;
-        try {
-            for(let i=start;i<=end;i++) for(const stop of stops) {
-                const at=stop.at+(match[1]?i*period:0);
-                gradient.addColorStop(Math.max(0,Math.min(1,at)),stop.color);
-            }
-        } catch {return false;}
-        ctx.fillStyle=gradient; ctx.fillRect(b.left,b.top,b.width,b.height);
-        return true;
-    }
-    function fillMaterial(ctx,item) {
-        const b=item.rect;
-        ctx.fillStyle=item.color; ctx.fillRect(b.left,b.top,b.width,b.height);
-        if(item.image==='none') return true;
-        for(const layer of splitPaint(item.image).reverse()) if(!paintGradient(ctx,layer,b)) return false;
-        return true;
-    }
-    function paintField(ctx,field) {
-        const s=field.style;
-        if(!field.text || field.width<=0) return;
-        ctx.save();
-        ctx.beginPath(); ctx.rect(field.x,field.y,field.w,field.h); ctx.clip();
-        ctx.font=[s.fontStyle,s.fontWeight,s.fontSize,s.fontFamily].join(' ');
-        ctx.fillStyle=s.color;ctx.direction=s.direction;ctx.textBaseline='middle';
-        const lh=parseFloat(s.lineHeight)||parseFloat(s.fontSize)*1.25;
-        let y=field.y+field.top+lh/2;
-        const x=field.x+field.left;
-        ctx.textAlign='left';
-        if('letterSpacing' in ctx) ctx.letterSpacing=s.letterSpacing==='normal'?'0px':s.letterSpacing;
-        const multiline=s.whiteSpace!=='pre';
-        for(const line of field.text.split(/\r?\n/)) {
-            let current='';
-            for(const word of line.match(/[\u3400-\u9fff]|[^\u3400-\u9fff\s]+|\s+/gu)||[]) {
-                if(multiline && current && ctx.measureText(current+word).width>field.width) {
-                    ctx.fillText(current,x,y); y+=lh; current='';
-                    if(y-lh>field.y+field.h) break;
-                }
-                current+=word;
-            }
-            ctx.fillText(current,x,y); y+=lh;
-            if(y-lh>field.y+field.h) break;
-        }
-        ctx.restore();
-    }
-    function softBase(base,blur,scale) {
-        if(!base.soft.has(blur)) base.soft.set(blur,blurredPixels(base,blur,scale));
-        return base.soft.get(blur);
-    }
-    function softCanvas(soft) {
-        if(!soft) return null;
-        if(!soft.canvas) {
-            const tmp=makeBuffer(soft.width,soft.height);
-            if(!tmp) return null;
-            const data=tmp.ctx.createImageData(soft.width,soft.height);
-            data.data.set(soft.pixels); tmp.ctx.putImageData(data,0,0); soft.canvas=tmp.canvas;
-        }
-        return soft.canvas;
-    }
-    function sourceFor(base,blur,scale,donors,shade,sample) {
-        if(!donors.length && !shade && !sample.length) return softBase(base,blur,scale);
-        const work=makeBuffer(base.canvas.width,base.canvas.height);
-        if(!work) return null;
-        const ctx=work.ctx; ctx.drawImage(base.canvas,0,0);
-        ctx.setTransform(scale,0,0,scale,0,0);
-        const paintDonor=d=>{
-            const b=d.item.rect;
-            const back=softCanvas(softBase(base,d.blur,scale));
-            if(!back) return false;
-            ctx.save();
-            try {
-                ctx.beginPath(); ctx.roundRect(b.left,b.top,b.width,b.height,d.radii); ctx.clip();
-                ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.drawImage(back,0,0); ctx.restore();
-                if(!fillMaterial(ctx,d.item)) return false;
-                ctx.drawImage(d.snapshot.bitmap,b.left,b.top,b.width,b.height);
-                return true;
-            } finally {ctx.restore();}
-        };
-        for(const d of donors) if(!d.inside && !paintDonor(d)) return null;
-        if(shade) {ctx.fillStyle=shade;ctx.fillRect(0,0,work.canvas.width/scale,work.canvas.height/scale);}
-        for(const d of donors) if(d.inside && !paintDonor(d)) return null;
-        for(const item of sample) {
-            if(!item) continue;
-            const b=item.rect;
-            ctx.save();
-            try {
-                if(item.transform && item.transform!=='none') {
-                    const m=new DOMMatrix(item.transform), x=b.left+b.width/2, y=b.top+b.height/2;
-                    ctx.translate(x,y);ctx.transform(m.a,m.b,m.c,m.d,m.e,m.f);ctx.translate(-x,-y);
-                }
-                ctx.beginPath();
-                if(item.radius.includes('%')) ctx.ellipse(b.left+b.width/2,b.top+b.height/2,b.width/2,b.height/2,0,0,Math.PI*2);
-                else ctx.roundRect(b.left,b.top,b.width,b.height,parseFloat(item.radius)||0);
-                ctx.clip(); if(!fillMaterial(ctx,item)) return null;
-            } finally {ctx.restore();}
-        }
-        return blurredPixels(work,blur,scale);
-    }
-    function currentDonors(host,geometry,others,dialog) {
-        const donors=[];
-        for(const donor of others) {
-            if(donor.el===host || !intersects(donor.rect,geometry) || !behind(donor,host,geometry)) continue;
-            const item=captureBox(donor.el), snapshot=item && panelSnapshot(donor,host);
-            if(!snapshot || snapshot.live.some(r=>intersects(geometry,box(donor.rect.left+r.left,donor.rect.top+r.top,r.width,r.height)))) return null;
-            const n=parseFloat(donor.s.getPropertyValue('--SmartThemeBlurStrength'));
-            donors.push({item,snapshot,blur:Number.isFinite(n)?Math.max(0,Math.min(30,n)):10,
-                inside:dialog && donor.el.closest('dialog[open]')===dialog,
-                radii:getRadii(donor.s,item.rect.width,item.rect.height)});
-        }
-        return donors;
-    }
-    function hideEdge(layer) {
-        if(layer.edge && !layer.edge.hidden) layer.edge.hidden=true;
-        layer.key='';
-    }
-    function fillAlpha(color) {
-        color=color?.trim();
-        if(!color || color==='transparent') return 0;
-        if(alphaCache.has(color)) return alphaCache.get(color);
-        colorBuffer??=makeBuffer(1,1);
-        if(!colorBuffer) return 0;
-        const ctx=colorBuffer.ctx;
-        ctx.clearRect(0,0,1,1); ctx.fillStyle='transparent'; ctx.fillStyle=color;
-        ctx.fillRect(0,0,1,1);
-        const alpha=ctx.getImageData(0,0,1,1).data[3]/255;
-        if(alphaCache.size>=24) alphaCache.clear();
-        alphaCache.set(color,alpha);
-        return alpha;
-    }
-    function paintSurface(entry,scene,others) {
-        const {el:host,rect,s}=entry;
-        let layer=surfaces.get(host);
-        if(layer?.edge && layer.edge.parentNode!==host) {drop(host,layer);layer=null;}
-        if(!layer) layer=nativeBackdrop?createLayer(host):createLocal(host);
-        const w=nativeBackdrop?host.offsetWidth:host.clientWidth, h=nativeBackdrop?host.offsetHeight:host.clientHeight;
-        if(w<2 || h<2) {hideEdge(layer);return;}
-        const radii=getRadii(s,w,h);
-        if(nativeBackdrop) {setGeometry(layer,w,h,radii);return;}
-        if(!layer.ctx || entry.moving || scene.transition) {hideEdge(layer);return;}
-        const n=parseFloat(s.getPropertyValue('--SmartThemeBlurStrength'));
-        const blur=Number.isFinite(n)?Math.max(0,Math.min(30,n)):10;
-        const sx=rect.width/(host.offsetWidth||w),sy=rect.height/(host.offsetHeight||h);
-        const surface=box(rect.left+host.clientLeft*sx,rect.top+host.clientTop*sy,w*sx,h*sy);
-        const pad=3*blur+TRAVEL+2;
-        const g={surface,left:surface.left-pad*sx,top:surface.top-pad*sy,right:surface.right+pad*sx,bottom:surface.bottom+pad*sy};
-        const chat=scene.chat;
-        if(scene.unavailableChat && intersects(g,scene.unavailableChat)) {hideEdge(layer);return;}
-        if(chat?.live.some(r=>{
-            const current=box(r.left,r.top+chat.anchor-chat.source.scrollTop,r.width,r.height);
-            return intersects(g,current) && intersects(chat.view,current);
-        })) {hideEdge(layer);return;}
-        const scale=Math.min(1.25,devicePixelRatio||1,3.6/Math.max(blur,1),1024/innerWidth,1600/innerHeight);
-        const base=sceneBuffer(scene,scale);
-        if(!base) {hideEdge(layer);return;}
-        const dialog=host.closest('dialog[open]'), donors=currentDonors(host,g,others,dialog);
-        if(!donors) {hideEdge(layer);return;}
-        const shade=isModal(dialog)?getComputedStyle(dialog,'::backdrop').backgroundColor:'';
-        const sample=host.matches('.clr-material-tile')?previewScene(host):[];
-        const resolution=Math.max(.65,Math.min(1.25,scale*1.6));
-        const shape=[w,h,...radii,resolution].join('/');
-        const key=JSON.stringify([base.key,shape,surface.left,surface.top,sx,sy,strength,blur,shade,
-            s.backgroundColor,s.getPropertyValue('--SmartThemeBlurTintColor'),
-            ...donors.map(d=>[d.snapshot.serial,d.item.rect.left,d.item.rect.top,d.item.color,d.item.image,d.blur]),
-            ...sample.map(a=>[a.rect.left,a.rect.top,a.rect.width,a.rect.height,a.image,a.color,a.transform])]);
-        const maxX=Math.max(0,host.scrollWidth-w),maxY=Math.max(0,host.scrollHeight-h);
-        const left=s.direction==='rtl'?Math.max(-maxX,Math.min(0,host.scrollLeft)):Math.max(0,Math.min(maxX,host.scrollLeft));
-        fit(layer.edge,left,Math.max(0,Math.min(maxY,host.scrollTop)),w,h);
-        if(layer.key===key && !layer.edge.hidden) return;
-        if(layer.shape!==shape) {
-            layer.stencil=rimStencil(layer.ctx,w,h,radii,resolution);
-            layer.edge.width=layer.stencil.image.width; layer.edge.height=layer.stencil.image.height;
-            layer.shape=shape;
-        }
-        const src=sourceFor(base,blur,scale,donors,shade,sample);
-        if(!src) {hideEdge(layer);return;}
-        // Tint and inset lighting are owned by the original host. Its fill
-        // attenuates the correction just as it attenuates the native backdrop.
-        const transmission=1-Math.max(fillAlpha(s.backgroundColor),fillAlpha(s.getPropertyValue('--SmartThemeBlurTintColor')));
-        renderRim(layer.stencil,src,{left:surface.left,top:surface.top,sx,sy},strength,transmission);
-        layer.ctx.putImageData(layer.stencil.image,0,0);
-        layer.key=key;
-        if(layer.edge.hidden) layer.edge.hidden=false;
-    }
-
-    function schedule() {
-        if(running && !document.hidden && !frame) frame=requestAnimationFrame(paint);
     }
     function paint() {
-        frame=0;
-        if(!running || document.hidden) return;
-        if(dirtyList) { candidates=[...document.querySelectorAll(glassSelector)]; dirtyList=false; }
-        const visible=[],view=viewport();
-        for(const el of candidates) {
-            if(!el.isConnected || !el.getClientRects().length) continue;
-            const rect=el.getBoundingClientRect();
-            if(rect.width<6 || rect.height<6 || !intersects(rect,view)) continue;
-            const s=getComputedStyle(el);
-            if(s.visibility!=='visible' || Number(s.opacity)===0) continue;
-            visible.push({el,rect,s,moving:!nativeBackdrop && hasMotion(el)});
+        const chat = document.getElementById('chat');
+        if (chat !== observedChat) {
+            changes.disconnect();
+            if (chat) changes.observe(chat,{childList:true,characterData:true,subtree:true});
+            observedChat = chat;
         }
-        const active=new Set(visible.map(e=>e.el));
-        for(const [host,layer] of surfaces) if(!active.has(host)) drop(host,layer);
-        let scene;
-        if(!nativeBackdrop && visible.length) {
-            scene={transition:visible.some(v=>v.moving && v.el.closest('dialog[open]'))};
-            if(!scene.transition && visible.some(v=>!v.moving)) {
-                const body=getComputedStyle(document.body), root=getComputedStyle(document.documentElement);
-                const transparent=c=>!c || c==='transparent' || c==='rgba(0, 0, 0, 0)';
-                scene.clear=!transparent(body.backgroundColor)?body.backgroundColor:
-                    !transparent(root.backgroundColor)?root.backgroundColor:body.getPropertyValue('--clg-mode').trim()==='light'?'#fff':'#101114';
-                scene.buffers=new Map();
-                scene.walls=wallpaperScene();
-                scene.chat=chatSnapshot();
-                if(!scene.chat) {
-                    const b=document.getElementById('chat')?.getBoundingClientRect();
-                    if(b?.width && b.height) scene.unavailableChat=b;
-                }
-            }
-        }
-        for(const entry of visible) paintSurface(entry,scene,visible);
-        if(visible.some(entry=>entry.moving)) schedule();
-        if(!nativeBackdrop && document.querySelector('.clg-wallpaper-crossfade')?.getAnimations?.().some(a=>a.playState==='running')) schedule();
-    }
-    function invalidate() {revision++; strip=null; schedule();}
-    function onScroll(event) {
-        if(!strip || event.target!==strip.source) {
-            const msg=event.target?.closest?.('#chat > .mes') || event.target?.closest?.('#chat > .welcomePanel');
-            if(msg && !owned(event.target)) {textCache.delete(msg); strip=null;}
-            panelRevision++;
-        }
-        schedule();
-    }
-    function onField(event) {
-        if(!nativeBackdrop && !owned(event.target) && event.target?.closest?.(glassSelector)) {
-            panelRevision++; schedule();
-        }
-    }
-    function onAsset(event) {
-        if(!owned(event.target) && event.target?.matches?.('img')) {
-            if(event.target.closest('#chat')) invalidate(); else onField(event);
-        }
-    }
-    function onMutations(records) {
-        let dirty=false, panelsChanged=false;
-        for(const rec of records) {
-            if(owned(rec.target)) continue;
-            if(rec.type==='childList' && [...rec.addedNodes,...rec.removedNodes].every(n=>n.nodeType===1 && n.hasAttribute('data-clg-optical-paint'))) continue;
-            const el=rec.target.nodeType===1?rec.target:rec.target.parentElement;
-            if(!el) continue;
-            const msg=el.closest('#chat > .mes') || el.closest('#chat > .welcomePanel');
-            if(rec.type==='childList' && (msg || el.id==='chat') &&
-                [...rec.addedNodes,...rec.removedNodes].some(n=>n.nodeType===1 && (n.matches(glassSelector) || n.querySelector(glassSelector)))) dirtyList=true;
-            if(msg && rec.type==='attributes' && (surfaces.has(el) || el.matches(glassSelector))) dirtyList=true;
-            if(msg) {textCache.delete(msg); strip=null; dirty=true; continue;}
-            if(el.id==='chat') {strip=null; dirty=true; continue;}
-            if(rec.type==='childList' || rec.attributeName==='open' || rec.attributeName==='class') dirtyList=true;
-            dirty=true; panelsChanged=true;
-        }
-        if(panelsChanged) panelRevision++;
-        if(dirty) schedule();
-    }
-    function stop() {
-        running=false;
-        changes?.disconnect(); resize?.disconnect(); changes=resize=null;
-        cancelAnimationFrame(frame); frame=0;
-        document.removeEventListener('scroll',onScroll,true);
-        document.removeEventListener('load',onAsset,true);
-        document.removeEventListener('input',onField,true);
-        document.removeEventListener('change',onField,true);
-        document.removeEventListener('visibilitychange',schedule);
-        document.fonts?.removeEventListener('loadingdone',invalidate);
-        for(const [host,layer] of surfaces) drop(host,layer);
-        defs?.remove(); defs=null;
-        for(const item of imageCache.values()) item.img.onload=item.img.onerror=null;
-        imageCache.clear(); wallCache.clear(); baseCache.clear(); alphaCache.clear();
-        colorBuffer=chatPlane=strip=null; candidates=[]; maps.clear(); textCache.clear(); panelCache.clear(); dirtyList=true;
+        const hosts = chat ? [document.getElementById('send_form'),document.querySelector('#options .options-content'),
+            document.getElementById('extensionsMenu')].filter(h => h && h.getClientRects().length) : [];
+        for (const [host,layer] of layers) if (!hosts.includes(host)) remove(host,layer);
+        for (const host of hosts) render(host,chat);
     }
     function update(value) {
-        strength=Math.max(0,Math.min(1,Number(value)||0));
-        if(!strength) {if(running) stop(); return;}
-        if(!running) {
-            running=true; dirtyList=true; revision++;
-            changes=new MutationObserver(onMutations);
-            changes.observe(document.body,{subtree:true,childList:true,characterData:!nativeBackdrop,
-                attributes:true,attributeFilter:['class','style','open','hidden','src']});
-            if(window.ResizeObserver) resize=new ResizeObserver(schedule);
-            document.addEventListener('scroll',onScroll,{capture:true,passive:true});
-            document.addEventListener('visibilitychange',schedule);
-            document.addEventListener('load',onAsset,true);
-            if(!nativeBackdrop) {
-                document.addEventListener('input',onField,{capture:true,passive:true});
-                document.addEventListener('change',onField,{capture:true,passive:true});
-            }
-            document.fonts?.addEventListener('loadingdone',invalidate);
+        if (!strength && value) document.addEventListener('scroll',schedule,{capture:true,passive:true});
+        if (strength && !value) {
+            changes.disconnect();
+            observedChat = null;
+            document.removeEventListener('scroll',schedule,true);
+            cancelAnimationFrame(frame); frame=0;
+            for (const [host,layer] of layers) remove(host,layer);
         }
+        strength=value;
         schedule();
     }
-    return {update,stop,invalidate};
+    return {update};
 }
 
 /* MODULE: platform-controller.js */
@@ -1160,7 +358,9 @@ function createPlatformController() {
     let knownToolbar = null;
     let knownFormShell = null;
     let rimStrength = 0;
-    const glassRenderer = createCLGGlassRenderer();
+    const composerLens = createCLGRimLens({clipWallpaper:clgAppleMobileGlass});
+    const mobileTextRim = clgAppleMobileGlass ? createMobileTextRim() : null;
+    const sampleLens = createCLGRimLens();
     let standaloneQuery;
     let lastUnfocusedHeight = 0;
     let lastWidth = 0;
@@ -1341,7 +541,17 @@ function createPlatformController() {
             setProperty(`${prefix}-max-height`, pixels(maxHeight));
             setProperty(`${prefix}-width`, pixels(width));
         }
-        glassRenderer.update(rimStrength);
+        const overlapping = !document.body.matches('.movingUI, .clg-home-screen');
+        mobileTextRim?.update(overlapping ? rimStrength : 0);
+        composerLens.render(knownComposer, composerRect, overlapping ? rimStrength : 0, [
+            ['chat', clgAppleMobileGlass ? null : document.getElementById('chat'), false],
+            ['bg1', document.getElementById('bg1'), true],
+            ['bg2', document.getElementById('bg2'), true],
+        ]);
+        const tile = document.querySelector('#clg-appearance-dialog[open] #clg-settings-scroll .clr-material-tile');
+        sampleLens.render(tile, tile?.getBoundingClientRect(), rimStrength, [
+            ['sample', tile?.parentElement.querySelector('.clg-sample-scene'), false],
+        ]);
         updateMenuReveal(viewport, anchorY, maxHeight);
     }
 
@@ -1392,7 +602,7 @@ function createPlatformController() {
         observer = new MutationObserver(records => {
             // New native menus may be inserted after APP_READY. The child-list
             // observer is shallow on body; menu observers stay tightly scoped.
-            if (records.some(r => !r.target.closest?.('[data-clg-optical-paint]'))) schedule();
+            if (records.length) schedule();
         });
         observer.observe(document.body, { childList: true });
         if (window.ResizeObserver) resizeObserver = new ResizeObserver(schedule);
@@ -1444,7 +654,9 @@ function createPlatformController() {
         document.removeEventListener('visibilitychange', schedule);
         probe?.remove();
         probe = null;
-        glassRenderer.stop();
+        mobileTextRim?.update(0);
+        composerLens.release();
+        sampleLens.release();
         knownComposer = knownToolbar = knownFormShell = null;
         menus.clear();
         for (const [name, wasPresent] of bodyClassesBefore) document.body.classList.toggle(name, wasPresent);
@@ -1474,7 +686,7 @@ function createPlatformController() {
         lastUnfocusedHeight = lastWidth = 0;
     }
 
-    return Object.freeze({ start, updateMode, stop, refresh: schedule, setRimStrength(value) { rimStrength = value; glassRenderer.invalidate(); schedule(); } });
+    return Object.freeze({ start, updateMode, stop, refresh: schedule, setRimStrength(value) { rimStrength = value; schedule(); } });
 }
 
     return createPlatformController;
@@ -3699,7 +2911,8 @@ const createRefinedUI = (() => {
                 group(range('optics', 'refraction', '边缘折射', 0, 100, 1, '%', 100, !enabled) +
                     range('optics', 'soft', '曲面柔光', 0, 100, 1, '%', 100, !enabled) +
                     range('optics', 'depth', '悬浮阴影', 0, 100, 1, '%', 100, !enabled), '高级材质') +
-                help(enabled ? '100% 对应演示中的折射幅度。滑过玻璃边缘时，壁纸和正文会一起弯曲。' : '打开「增强玻璃效果」后可调节折射、柔光和阴影。');
+                help(enabled ? (clgAppleMobileGlass ? '滑过输入框和左侧小菜单边缘的正文会产生局部折射。调至 0 可对照。' :
+                    '边缘折射作用于输入框和材质预览。调至 0 可对照原有玻璃。') : '打开「增强玻璃效果」后可调节折射、柔光和阴影。');
         }
         function layers() {
             return group(colorRow('veil') + range('palette', 'veilOpacity', '背景遮罩', 0, 80, 1, '%', 100), '整张壁纸') +
@@ -3973,8 +3186,8 @@ const createRefinedUI = (() => {
             clgPlatform.refresh();
             tile.style.backgroundColor = colorRgba(p.palette.glass, p.palette.opacity);
             tile.style.borderColor = colorRgba(p.palette.border, p.palette.borderOpacity);
-            tile.style.backdropFilter = 'blur(' + p.palette.blur + 'px) saturate(135%)';
-            tile.style.webkitBackdropFilter = 'blur(' + p.palette.blur + 'px) saturate(135%)';
+            tile.style.backdropFilter = 'blur(' + p.palette.blur + 'px)';
+            tile.style.webkitBackdropFilter = 'blur(' + p.palette.blur + 'px)';
             const rim = number(p.palette.borderOpacity);
             const soft = number(p.optics.soft) * Math.min(1, rim * 1.8);
             tile.style.backgroundImage = p.optics.enabled ?
@@ -4902,7 +4115,7 @@ function createCLGWallpaperController({context, document:doc=globalThis.document
 
 
 /* MODULE: core.js */
-/* Clear Liquid Glass 3.1.1 · integrated runtime. */
+/* Clear Liquid Glass 2.6.4 · integrated runtime. */
 const CLG_KEY = 'clear_liquid_glass';
 const CLG_NATIVE = [
     ['ai-config-button','生成设置','sliders'],
@@ -5263,7 +4476,7 @@ async function clgInitialize({forceEnable=false}={}) {
         clgModel=CLGProfileModel.create({profiles,mode,onPreview:clgRender,onCommit:clgCommitProfiles});
         clgNativeNeedsRefresh=false;
         clgConflict='';clgStatus='';clgCommittedRevision=legacy.refined?.revision;
-        clgViews.status.textContent='Clear Liquid Glass 3.1.1';clgSetEntries(true);
+        clgViews.status.textContent='Clear Liquid Glass 2.6.4';clgSetEntries(true);
         clgAttachNativeListeners();
         if(legacy.enabled===false&&!forceEnable)return;
         clgRenderer=createCLGRenderer({context:clgContext,onExternalChange:clgExternalChange});
@@ -5593,7 +4806,7 @@ function clgMakeUI() {
     prompt.innerHTML='<h2 id="clg-unsaved-title">保存外观修改？</h2><p>本次修改尚未保存。</p><button type="button" data-clg-choice="save">保存修改</button><button type="button" data-clg-choice="discard">放弃修改</button><button type="button" data-clg-choice="stay">继续编辑</button>';
     const notice=document.createElement('div');notice.id='clg-notice';notice.className='clg-ui';notice.setAttribute('role','status');notice.hidden=true;
     const entry=document.createElement('div');entry.id='clg-extension-settings';entry.className='clg-extension-entry';
-    entry.innerHTML='<b>Clear Liquid Glass 3.1.1</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
+    entry.innerHTML='<b>Clear Liquid Glass 2.6.4</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
     const host=clgId('extensions_settings2')||clgId('extensions_settings')||clgId('rm_extensions_block');
     if(!host)throw new Error('没有找到扩展设置容器。');
     host.append(entry);

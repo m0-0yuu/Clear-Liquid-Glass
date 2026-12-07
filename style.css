@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 3.1.1 · compiled presentation */
+/* Clear Liquid Glass 2.1.1 · compiled presentation */
 /* MODULE: style.css */
 /* Companion controls. The JSON theme owns native SillyTavern surfaces. */
 .clg-user-appearance-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 14px; margin-bottom: 12px; border-bottom: .5px solid var(--clg-hairline); }
@@ -2070,54 +2070,39 @@ body.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #form
     backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px)) saturate(135%) !important;
 }
 
-/* Native blur owns the live scene. Portable optics can only alter rim pixels. */
+/* Filters belong to the backing content. The composer keeps its theme blur. */
 .clg-optical-defs {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 0;
-    height: 0;
+    position: absolute;
     overflow: hidden;
     pointer-events: none;
 }
-.clg-optical-native { --clg-active-backdrop: blur(var(--SmartThemeBlurStrength, 10px)) saturate(135%) var(--clg-optical-filter); }
-.clg-optical-local { --clg-active-backdrop: blur(var(--SmartThemeBlurStrength, 10px)) saturate(135%); }
-body.clg-platform-active.clg-enhanced :is(#clg-menu, #clg-appearance-dialog, #clg-unsaved-dialog,
-    #clg-refresh-dialog, #dialogue_del_mes, #extensionsMenu, #options .options-content, #clg-toolbar > .clg-icon-button,
-    #top-settings-holder > .drawer > .drawer-toggle, .drawer-content, .popup, .clg-home-action-menu,
-    .recentChat, .clr-material-tile, .clr-confirm-sheet):is(.clg-optical-native, .clg-optical-local),
-body.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #form_sheld #send_form:is(.clg-optical-native, .clg-optical-local),
-body.clg-platform-active.clg-enhanced #send_form:is(.clg-optical-native, .clg-optical-local) {
-    -webkit-backdrop-filter: var(--clg-active-backdrop) !important;
-    backdrop-filter: var(--clg-active-backdrop) !important;
-}
-/* The host's backdrop filter already establishes a stacking context.
-   Keep the rim above its fill and below its original controls. */
-.clg-optical-position { position: relative; }
-canvas.clg-optical-edge {
-    display: block;
+.clg-rim-wallpaper {
     position: absolute;
-    z-index: -1;
-    box-sizing: border-box;
-    min-width: 0;
-    min-height: 0;
-    max-width: none;
-    max-height: none;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-radius: inherit;
-    background: transparent;
-    box-shadow: none;
-    pointer-events: none !important;
-    user-select: none;
+    inset: 0;
+    pointer-events: none;
+    background-image: inherit;
+    background-position: inherit;
+    background-size: inherit;
+    background-repeat: inherit;
+    background-attachment: inherit;
 }
-canvas.clg-optical-edge[hidden] { display: none !important; }
+.clg-rim-source { filter: var(--clg-rim-filter); }
 .clg-sample-scene {
     position: absolute;
     inset: 0;
     pointer-events: none;
     background: repeating-linear-gradient(115deg, transparent 0 21px, rgb(130 170 220 / .55) 22px 26px, transparent 27px 43px);
+}
+
+.clg-local-rim-host { position: relative; }
+canvas.clg-local-rim {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: -1;
+    pointer-events: none;
+    max-width: none;
+    max-height: none;
 }
 
 /* Put the top clearance inside the scrolling content. Keep the composer at
