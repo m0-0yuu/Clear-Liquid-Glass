@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 4.0.0 · compiled presentation */
+/* Clear Liquid Glass 4.1.0 · compiled presentation */
 /* MODULE: style.css */
 /* Companion controls. The JSON theme owns native SillyTavern surfaces. */
 .clg-user-appearance-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 14px; margin-bottom: 12px; border-bottom: .5px solid var(--clg-hairline); }
@@ -2075,6 +2075,13 @@ body.clg-platform-active.clg-enhanced :is(
 ) {
     -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px)) saturate(135%) !important;
     backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px)) saturate(135%) !important;
+}
+
+/* The popup supplies the glass. Use the shared control fill for its selection. */
+body.clg-enhanced .swipe_picker_popup .swipe_picker_block[highlight] {
+    background-color: var(--clg-control-fill, rgb(255 255 255 / .12));
+    border-color: var(--SmartThemeBodyColor, currentColor);
+    border-color: color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 55%, transparent);
 }
 .clg-sample-scene {
     position: absolute;
