@@ -506,12 +506,16 @@ export function createSwipePicker() {
         if (!host || !(event.target instanceof Element)) return;
         const target = event.target.closest('.mes_swipe_picker, ' + counter);
         if (!target?.closest('#chat .mes[mesid]')) return;
+        if (event.detail > 0 && target.matches(counter)) document.body.dataset.clgCounterTap = '';
         event.preventDefault();
         event.stopImmediatePropagation();
         launch(target);
     }
 
     function onKey(event) {
+        if (event.key === 'Tab' || ([' ', 'Enter'].includes(event.key) && event.target instanceof Element && event.target.closest(counter))) {
+            delete document.body.dataset.clgCounterTap;
+        }
         if (!host || ![' ', 'Enter'].includes(event.key) || !(event.target instanceof Element)) return;
         const target = event.target.closest(counter);
         if (!target?.closest('#chat .mes[mesid]')) return;
@@ -525,10 +529,14 @@ export function createSwipePicker() {
         const target = event.target.closest(counter);
         // The native picker starts its long-press timer on touchstart.
         // Keep the browser's default tap synthesis so click still opens CLG.
-        if (target?.closest('#chat .mes[mesid]')) event.stopImmediatePropagation();
+        if (target?.closest('#chat .mes[mesid]')) {
+            document.body.dataset.clgCounterTap = '';
+            event.stopImmediatePropagation();
+        }
     }
 
     function stop() {
+        delete document.body.dataset.clgCounterTap;
         listeners?.abort();
         listeners = null;
         if (activePopup?.dlg.open) void activePopup.completeCancelled();

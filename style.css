@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 5.1.0 · compiled presentation */
+/* Clear Liquid Glass 5.2.0 · compiled presentation */
 /* MODULE: style.css */
 /* Companion controls. The JSON theme owns native SillyTavern surfaces. */
 .clg-user-appearance-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 14px; margin-bottom: 12px; border-bottom: .5px solid var(--clg-hairline); }
@@ -2333,13 +2333,14 @@ body.clg-enhanced .clg-swipe-jump .clg-swipe-go {
    native elements, reflow the prose or change native visibility rules. */
 body.clg-enhanced #chat .mes.last_mes:is(.last_swipe,.swipes_visible):not(.smallSysMes):not(:has(.edit_textarea)) {
     --clg-swipe-size: 36px;
+    --clg-swipe-lift: 6px;
     --clg-swipe-edge: max(4px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
     padding-bottom: calc(var(--clg-swipe-size) + 6px) !important;
 }
 body.clg-enhanced #chat .mes.last_mes:is(.last_swipe,.swipes_visible):not(.smallSysMes):not(:has(.edit_textarea)) > .swipeRightBlock {
     position: absolute;
     grid-area: auto;
-    inset: auto 0 0;
+    inset: auto 0 var(--clg-swipe-lift);
     width: 100%;
     height: var(--clg-swipe-size);
     display: flex;
@@ -2364,6 +2365,7 @@ body.clg-enhanced #chat .mes.last_mes:is(.last_swipe,.swipes_visible):not(.small
     touch-action: manipulation;
 }
 body.clg-enhanced #chat .mes.last_mes:is(.last_swipe,.swipes_visible):not(.smallSysMes):not(:has(.edit_textarea)) > .swipe_left {
+    bottom: var(--clg-swipe-lift);
     left: var(--clg-swipe-edge, 4px);
     right: auto;
 }
@@ -2375,7 +2377,7 @@ body.clg-enhanced #chat .mes.last_mes:is(.last_swipe,.swipes_visible):not(.small
     position: absolute;
     bottom: 0;
     /* The space inside the arrow and counter adds to the visible gap. */
-    right: calc(var(--clg-swipe-edge) + var(--clg-swipe-size) + 8px);
+    right: calc(var(--clg-swipe-edge) + var(--clg-swipe-size) + 2px);
     display: flex;
     align-items: center;
     justify-content: flex-end;
@@ -2387,4 +2389,15 @@ body.clg-enhanced #chat .mes.last_mes:is(.last_swipe,.swipes_visible):not(.small
     touch-action: manipulation;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+}
+
+/* A dialog can restore focus after the last tap. Keep keyboard cues. */
+body.clg-enhanced[data-clg-counter-tap] #chat .swipes-counter.swipe-picker-enabled:focus {
+    outline: none !important;
+    box-shadow: none !important;
+    border-color: transparent !important;
+}
+body.clg-enhanced:not([data-clg-counter-tap]) #chat .swipes-counter.swipe-picker-enabled:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
 }
