@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 5.0.0 · compiled presentation */
+/* Clear Liquid Glass 5.1.0 · compiled presentation */
 /* MODULE: style.css */
 /* Companion controls. The JSON theme owns native SillyTavern surfaces. */
 .clg-user-appearance-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 14px; margin-bottom: 12px; border-bottom: .5px solid var(--clg-hairline); }
@@ -2372,13 +2372,17 @@ body.clg-enhanced #chat .mes.last_mes:is(.last_swipe,.swipes_visible):not(.small
     left: auto;
 }
 body.clg-enhanced #chat .mes.last_mes:is(.last_swipe,.swipes_visible):not(.smallSysMes):not(:has(.edit_textarea)) > .swipeRightBlock > .swipes-counter {
+    position: absolute;
+    bottom: 0;
+    /* The space inside the arrow and counter adds to the visible gap. */
+    right: calc(var(--clg-swipe-edge) + var(--clg-swipe-size) + 8px);
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-end;
     flex: none;
     height: var(--clg-swipe-size, 36px);
     min-width: 48px;
-    max-width: calc(100% - 110px);
+    max-width: calc(100% - 2 * (var(--clg-swipe-edge) + var(--clg-swipe-size)) - 16px);
     margin: 0;
     touch-action: manipulation;
     font-variant-numeric: tabular-nums;
