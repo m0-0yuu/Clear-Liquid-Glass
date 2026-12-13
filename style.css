@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 6.0.0 · compiled presentation */
+/* Clear Liquid Glass 6.1.0 · compiled presentation */
 /* MODULE: style.css */
 /* Companion controls. The JSON theme owns native SillyTavern surfaces. */
 .clg-user-appearance-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 14px; margin-bottom: 12px; border-bottom: .5px solid var(--clg-hairline); }
@@ -2108,6 +2108,29 @@ body.clg-navigation #top-settings-holder > .drawer > :is(.drawer-toggle, .drawer
     pointer-events: auto;
 }
 
+/* The native root transform is a desktop compositing workaround. It can
+   make a fixed descendant follow the transformed document on iPhone.
+   Do not offset the two toolbar buttons by Safari's keyboard pan. */
+@media screen and (max-width: 1000px) {
+    html:has(> body.clg-ios-viewport.clg-enhanced:not(.movingUI):not(.clg-home-screen)) {
+        -webkit-transform: none;
+        transform: none;
+        -webkit-perspective: none;
+        perspective: none;
+    }
+    body.clg-ios-viewport.clg-enhanced:not(.movingUI):not(.clg-home-screen) :is(#bg1, #bg2) {
+        position: fixed;
+        top: 0;
+        left: 0;
+    }
+    body.clg-ios-viewport.clg-ios-chat-layout.clg-enhanced:not(.movingUI):not(.clg-home-screen) :is(#bg1, #bg2) {
+        height: var(--clg-ios-sheet) !important;
+    }
+}
+body.clg-ios-viewport.clg-ios-chat-layout.clg-navigation:not(.movingUI):not(.clg-home-screen) #clg-toolbar {
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+}
+
 /* iOS chat only. Keep history rendered above the visible strip while
    WebKit pans. A pan consumes part of the keyboard height: lift only by
    the remaining gap. Neither the form nor the wallpaper gets transformed. */
@@ -2120,22 +2143,42 @@ body.clg-ios-chat-layout.clg-platform-active.clg-enhanced:not(.movingUI):not(.cl
     overflow: clip;
 }
 body.clg-ios-chat-layout.clg-platform-active.clg-enhanced.clg-navigation:not(.movingUI):not(.clg-home-screen) #sheld { --clg-ios-header: 0px; }
+/* SillyTavern observes the content box of #chat, but compensates scrollTop
+   using its border box. Let two inert flex items supply the scroll range.
+   Neither the measured padding nor the DOM message list changes with the IME. */
+body.clg-ios-viewport.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #sheld > #chat {
+    --clg-ios-tail: var(--clg-composer-overlap, 0px);
+    padding-bottom: 14px;
+    scroll-padding-bottom: var(--clg-ios-tail);
+}
+body.clg-ios-viewport.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #sheld > #chat::after {
+    content: "";
+    flex: 0 0 var(--clg-ios-tail);
+    pointer-events: none;
+}
 body.clg-ios-chat-layout.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #sheld > #chat {
     overflow-anchor: none;
     scroll-behavior: auto;
-    /* In landscape the two paddings together can exceed the flex height. */
-    --clg-ios-end: min(var(--clg-ios-room), 14px + var(--clg-composer-overlap, 0px) + var(--clg-ios-gap));
-    --clg-ios-start: calc(10px + var(--clg-ios-pan));
-    padding-top: min(var(--clg-ios-start), var(--clg-ios-room) - var(--clg-ios-end));
-    padding-bottom: var(--clg-ios-end);
+    --clg-ios-tail: calc(var(--clg-composer-overlap, 0px) + var(--clg-ios-gap));
     scroll-padding-top: var(--clg-ios-pan);
-    scroll-padding-bottom: calc(var(--clg-composer-overlap, 0px) + var(--clg-ios-gap));
 }
-body.clg-ios-chat-layout.clg-platform-active.clg-enhanced.clg-navigation:not(.movingUI):not(.clg-home-screen) #sheld > #chat {
-    --clg-ios-start: calc(var(--topBarBlockSize, 64px) + 10px + var(--clg-ios-pan));
+body.clg-ios-chat-layout.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #sheld > #chat::before {
+    content: "";
+    flex: 0 0 var(--clg-ios-pan);
+    pointer-events: none;
 }
 body.clg-ios-chat-layout.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #sheld > #form_sheld {
     bottom: var(--clg-ios-gap);
+}
+
+/* Editing an existing message uses the space up to the keyboard.
+   The inactive composer stays in its normal slot with the draft untouched. */
+body.clg-ios-chat-layout.clg-ios-inline-edit.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #sheld > #form_sheld {
+    bottom: 0;
+    --clg-viewport-height: var(--clg-ios-sheet);
+}
+body.clg-ios-chat-layout.clg-ios-inline-edit.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #sheld > #chat {
+    --clg-ios-tail: max(var(--clg-composer-overlap, 0px), var(--clg-ios-gap));
 }
 
 /* Swap the two pairs in the native expanded message actions. */

@@ -1,6 +1,6 @@
-import { createSwipePicker } from './swipe-picker.js?v=6.0.0';
+import { createSwipePicker } from './swipe-picker.js?v=6.1.0';
 
-/* Clear Liquid Glass 6.0.0 · integrated appearance and manual-save runtime.
+/* Clear Liquid Glass 6.1.0 · integrated appearance and manual-save runtime.
  * Build: 2026-12-13. Existing A/B theme JSON are retained.
  */
 /* MODULE: platform-controller.js */
@@ -123,7 +123,9 @@ function createPlatformController() {
     let lastWidth = 0;
     let appliedHeight = 0;
     let safeBottom = 0;
+    const keyboardThreshold = 80;
     let reading = null;
+    let closedHeight = 0;
     let beforeEdit = null;
     const menus = new Map();
     const rootValuesBefore = new Map();
@@ -154,7 +156,7 @@ function createPlatformController() {
         }
         const viewport = viewportGeometry(iosTouchViewport);
         if (!knownComposer?.contains(document.activeElement) || !isEditable(document.activeElement)
-            || Math.max(viewport.inset, lastUnfocusedHeight - viewport.height) <= 80) return;
+            || Math.max(viewport.inset, lastUnfocusedHeight - viewport.height) <= keyboardThreshold) return;
         releaseMenu();
         const now = performance.now();
         pendingMenu = {
@@ -195,50 +197,22 @@ function createPlatformController() {
         document.body.classList.toggle(name, enabled);
     }
 
-    // Safari can pan the visual viewport without resizing the layout viewport.
-    // A native dismissal may blur before the resize, or never blur at all.
+    // Keep the full sheet laid out. WebKit can move the visual viewport
+    // before the first resize, and can dismiss the keyboard without blur.
     const chatEditor = '#send_textarea, #chat :is(.edit_textarea, .reasoning_edit_textarea)';
     let tap = null;
-    let sampleUntil = 0;
-    let sampleFrame = 0;
-
-    function cancelSamples() {
-        if (sampleFrame) window.cancelAnimationFrame(sampleFrame);
-        sampleFrame = 0;
-        sampleUntil = 0;
-    }
-
-    // During focus transitions, check geometry even if WebKit coalesces events.
-    // Do not measure menus, force layout or poll while the user types.
-    function sampleTransition() {
-        if (!active || !iosTouchViewport || !reading || document.hidden) return;
-        sampleUntil = performance.now() + 800;
-        if (sampleFrame) return;
-        function sample() {
-            sampleFrame = 0;
-            if (!active || !reading || document.hidden) return;
-            const v = viewportGeometry(iosTouchViewport);
-            if (v.height !== reading.height || v.top !== reading.top || v.width !== lastWidth
-                || v.layoutHeight !== reading.layoutHeight || !v.normalScale
-                || (reading.released && reading.full - v.height <= 80 && performance.now() >= reading.deadline)) schedule();
-            if (reading && performance.now() < sampleUntil) sampleFrame = window.requestAnimationFrame(sample);
-        }
-        sampleFrame = window.requestAnimationFrame(sample);
-    }
 
     function forgetReading() {
-        cancelSamples();
         if (!reading) return;
         reading.chat.removeEventListener('touchmove', onReadingGesture);
         reading.chat.removeEventListener('wheel', onReadingGesture);
         reading = null;
+        setClass('clg-ios-inline-edit', false);
         setClass('clg-ios-chat-layout', false);
     }
 
     function onReadingGesture() {
-        if (!reading) return;
-        if (reading.gestureStart == null) reading.gestureStart = reading.chat.scrollTop;
-        reading.verify = 0;
+        if (reading && reading.gestureStart == null) reading.gestureStart = reading.chat.scrollTop;
     }
 
     function beginReading(editor, viewport) {
@@ -246,43 +220,46 @@ function createPlatformController() {
         if (!chat?.clientHeight || !editor?.matches(chatEditor) || !isEditable(editor)
             || !viewport.normalScale || document.hidden || document.body.matches('.movingUI,.clg-home-screen')
             || !document.body.classList.contains('clg-enhanced')) return;
-        // The native pencil replaces prose with a textarea, focuses it and
-        // may scroll before focusin. Prefer the position before that edit.
-        const prior = editor.id !== 'send_textarea' && beforeEdit?.chat === chat
-            && performance.now() - beforeEdit.at < 900 ? beforeEdit.position : null;
+        const inline = editor.id !== 'send_textarea';
+        // The pencil replaces the message before it requests focus.
+        const prior = inline && beforeEdit?.chat === chat && performance.now() - beforeEdit.at < 900
+            ? beforeEdit.position : null;
         beforeEdit = null;
-        if (reading?.chat === chat) {
-            if (prior || reading.userMoved || reading.released) {
-                reading.position = prior || chatReadingPosition(chat, reading.pan);
-                reading.userMoved = false;
-            }
-            reading.gestureStart = null;
-            reading.editor = editor;
-            reading.released = false;
-            reading.deadline = 0;
-            reading.needsReveal = true;
-            return;
+        if (reading?.chat !== chat) {
+            forgetReading();
+            reading = {
+                chat, full: Math.max(lastUnfocusedHeight, viewport.height, viewport.layoutHeight),
+                pan: 0, gap: 0, opened: false, inline: false,
+            };
+            chat.addEventListener('touchmove', onReadingGesture, { passive: true });
+            chat.addEventListener('wheel', onReadingGesture, { passive: true });
         }
-        forgetReading();
-        reading = {
-            chat, editor, position: prior || chatReadingPosition(chat), full: Math.max(lastUnfocusedHeight, viewport.height, viewport.layoutHeight),
-            pan: 0, gap: 0, height: viewport.height, top: viewport.top, layoutHeight: viewport.layoutHeight,
-            opened: false, released: false, deadline: 0, verify: 0, needsReveal: true, userMoved: false,
-        };
-        chat.addEventListener('touchmove', onReadingGesture, { passive: true });
-        chat.addEventListener('wheel', onReadingGesture, { passive: true });
+        const r = reading;
+        // Keep the original anchor when changing fields with the keyboard up.
+        if (prior || !r.position || !r.opened || r.gestureStart != null) {
+            r.position = prior || chatReadingPosition(chat, r.pan);
+        }
+        r.editor = editor;
+        r.composing = false;
+        r.gestureStart = null;
+        r.userMoved = false;
+        r.needsReveal = true;
     }
 
-    // Focus on a genuine tap before Safari's implicit click can pan the page.
-    // Let the native click place the caret. Never cancel selection, drag or IME.
+    // Do not turn a drag, long press, selection or control tap into a blur.
+    const interactive = 'textarea,input,select,button,a,label,summary,[contenteditable],[role="button"],[tabindex],.mes_button,.mes_buttons,.mes_edit_buttons,.swipe_left,.swipeRightBlock';
     function rememberTap(event) {
         tap = null;
         const el = event.target;
-        if (el?.id !== 'send_textarea' || document.activeElement === el || !isEditable(el)
-            || event.touches.length !== 1 || document.body.matches('.movingUI,.clg-home-screen')
-            || !document.body.classList.contains('clg-enhanced') || !viewportGeometry(iosTouchViewport).normalScale) return;
+        if (!(el instanceof Element) || event.touches.length !== 1 || document.hidden
+            || document.body.matches('.movingUI,.clg-home-screen')
+            || !document.body.classList.contains('clg-enhanced')) return;
+        const focus = el.id === 'send_textarea' && document.activeElement !== el && isEditable(el);
+        if (!focus && !(reading?.opened && reading.editor === document.activeElement
+            && reading.chat.contains(el) && !el.closest(interactive))) return;
+        if (!viewportGeometry(true).normalScale) return;
         const point = event.touches[0];
-        tap = { el, x: point.clientX, y: point.clientY, time: event.timeStamp };
+        tap = { el, focus, editor: reading?.editor, x: point.clientX, y: point.clientY, time: event.timeStamp };
     }
 
     function clearTap() { tap = null; }
@@ -291,20 +268,26 @@ function createPlatformController() {
         const start = tap;
         clearTap();
         if (!start || event.defaultPrevented || event.target !== start.el || event.touches.length
-            || event.timeStamp - start.time > 320 || document.activeElement === start.el
-            || !start.el.isConnected || !isEditable(start.el)) return;
+            || event.timeStamp - start.time > 320 || !start.el.isConnected) return;
         const point = event.changedTouches[0];
-        if (point && Math.hypot(start.x - point.clientX, start.y - point.clientY) <= 8) {
-            start.el.focus({ preventScroll: true });
+        if (!point || Math.hypot(start.x - point.clientX, start.y - point.clientY) > 8) return;
+        if (start.focus) {
+            if (document.activeElement !== start.el && isEditable(start.el)) start.el.focus({ preventScroll: true });
+        } else if (start.editor === document.activeElement && !reading?.composing
+            && window.getSelection()?.isCollapsed !== false) {
+            // A tap on the chat is an explicit dismissal. Don't wait for the
+            // delayed synthetic click. Leave native clicks and editing intact.
+            start.editor.blur();
         }
     }
 
+    function onComposition(event) {
+        if (reading?.editor === event.target) reading.composing = event.type === 'compositionstart';
+    }
+
     function onFocusChange(event) {
-        if (iosTouchViewport) {
-            if (event.type === 'focusin' && event.target?.matches?.(chatEditor)) {
-                beginReading(event.target, viewportGeometry(iosTouchViewport));
-            }
-            if (reading) sampleTransition();
+        if (iosTouchViewport && event.type === 'focusin' && event.target?.matches?.(chatEditor)) {
+            beginReading(event.target, viewportGeometry(true));
         }
         schedule();
     }
@@ -320,90 +303,81 @@ function createPlatformController() {
         if (editing && (!reading || reading.editor !== editor)) beginReading(editor, v);
         const r = reading;
         if (!r) return null;
-        r.height = v.height;
-        r.top = v.top;
-        r.layoutHeight = v.layoutHeight;
-        const now = performance.now();
         const reduction = Math.max(0, r.full - v.height);
-        if (!r.opened) {
-            if (!editing) { forgetReading(); return null; }
-            if (reduction <= 80) return null;
-            r.opened = true;
-        }
-        if (editing && r.released && reduction > 80) {
-            r.released = false;
-            r.needsReveal = true;
-        }
-        if (!r.released && (!editing || reduction <= 80)) {
-            // On blur restore the full sheet immediately, even if the keyboard
-            // still reports its OLD size. The menu uses actual bounds separately.
-            r.released = true;
-            r.deadline = now + 680;
-            sampleTransition();
-        }
-        // On an old, keyboard-sized report with no editor, don't put the
-        // form back in mid-air when the verification window ends. A new
-        // focus or an actual resize re-evaluates this without an idle loop.
-        if (r.released && now >= r.deadline && reduction <= 80) {
-            forgetReading();
+        const obscured = reduction > keyboardThreshold;
+        const open = editing && obscured;
+        if (!r.opened && !open) {
+            if (!editing) forgetReading();
             return null;
         }
-        // Never carry a stale offsetTop into a fully expanded viewport.
-        const pan = r.released ? 0 : clamp(v.top, 0, reduction);
-        // A small residual height difference can be browser chrome. Keep
-        // following that edge instead of snapping when the session ends.
-        const gap = r.released && reduction > 80 ? 0 : reduction - pan;
-        const changed = r.pan !== pan || r.gap !== gap || r.needsReveal;
+
+        const inline = open && editor.id !== 'send_textarea';
+        const pan = open ? clamp(v.top, 0, reduction) : 0;
+        const gap = open ? reduction - pan : 0;
+        const changed = open !== r.opened || inline !== r.inline || r.pan !== pan || r.gap !== gap || r.needsReveal;
+        const chat = r.chat;
         if (changed && r.gestureStart != null) {
-            if (Math.abs(r.chat.scrollTop - r.gestureStart) > 1) r.userMoved = true;
+            if (Math.abs(chat.scrollTop - r.gestureStart) > 1) r.userMoved = true;
             r.gestureStart = null;
         }
-        if (changed && (r.userMoved || (r.position && r.position.message.parentElement !== r.chat))) {
-            r.position = chatReadingPosition(r.chat, r.pan);
+        if (changed && (r.userMoved || r.position?.message.parentElement !== chat)) {
+            r.position = chatReadingPosition(chat, r.pan);
         }
-        setClass('clg-ios-chat-layout', true);
+        // Preserve the physical text position for inline editing. The extra
+        // top padding only exists to let a panned user reach the first row.
+        const origin = inline && changed ? chat.scrollTop + pan - r.pan : 0;
+        r.opened = open;
         r.pan = pan;
         r.gap = gap;
-        if (changed) r.verify = 2;
+        r.inline = inline;
+        r.needsReveal = false;
         setProperty('--clg-ios-sheet', pixels(r.full));
         setProperty('--clg-ios-pan', pixels(pan));
         setProperty('--clg-ios-gap', pixels(gap));
+        setClass('clg-ios-inline-edit', inline);
+        setClass('clg-ios-chat-layout', open);
         return {
-            ...v, height: r.full - pan - gap, top: pan, inset: gap,
-            open: !r.released && reduction > 80,
+            ...v, height: !open && obscured ? r.full : v.height, top: pan, inset: gap,
+            open, inline, changed, origin,
         };
     }
 
     function alignChat(layout, shellHeight) {
         const r = reading;
-        if (!layout || !r) return;
+        if (!r) return;
         const { chat, position, editor } = r;
         const shellChanged = shellHeight !== r.shellHeight;
         r.shellHeight = shellHeight;
-        if (shellChanged && !r.userMoved && r.gestureStart == null && position?.bottom) r.verify = 2;
-        if (!r.verify) return;
-        const max = Math.max(0, chat.scrollHeight - chat.clientHeight);
-        const top = chat.getBoundingClientRect().top + r.pan;
-        let target = chat.scrollTop;
-        if (position?.message.parentElement === chat) {
-            target = position.bottom ? max : target + position.message.getBoundingClientRect().top - top - position.offset;
-        }
-        // Editing a past reply must not be pulled below the composer by the
-        // host's bottom alignment. Never write textarea state or selection.
-        if (!r.released && editor.id !== 'send_textarea' && editor.isConnected && !r.userMoved) {
+        const followBottom = position?.bottom && !r.userMoved && r.gestureStart == null;
+        if (!layout.changed && !(shellChanged && followBottom && !layout.inline)) return;
+        const current = chat.scrollTop;
+        let target = current;
+        if (layout.inline && !r.userMoved) {
+            // No bottom anchoring in edit mode. Only reveal a clipped editor.
+            // The form stays at its resting position behind the keyboard.
+            target = layout.origin;
             const rect = editor.getBoundingClientRect();
-            const floor = layout.top + layout.height - shellHeight - 10;
-            const ceiling = top + 8;
-            const shift = target - chat.scrollTop;
-            if (rect.bottom - shift > floor) target = chat.scrollTop + rect.bottom - floor;
-            else if (rect.top - shift < ceiling && rect.height <= floor - ceiling)
-                target = chat.scrollTop + rect.top - ceiling;
+            const floor = Math.min(layout.top + layout.height, r.full - shellHeight) - 10;
+            const ceiling = chat.getBoundingClientRect().top + r.pan + 8;
+            const shift = target - current;
+            if (rect.height <= floor - ceiling) {
+                if (rect.bottom - shift > floor) target = current + rect.bottom - floor;
+                else if (rect.top - shift < ceiling) target = current + rect.top - ceiling;
+            } else if (editor.selectionEnd === 0 && rect.top - shift < ceiling) {
+                target = current + rect.top - ceiling;
+            } else if (editor.selectionStart === editor.value.length && rect.bottom - shift > floor) {
+                target = current + rect.bottom - floor;
+            } else if (rect.bottom - shift < ceiling || rect.top - shift > floor) {
+                target = current + (rect.top - shift > floor ? rect.top - ceiling : rect.bottom - floor);
+            }
+        } else if (position?.message.parentElement === chat) {
+            if (position.bottom) target = chat.scrollHeight - chat.clientHeight;
+            else target += position.message.getBoundingClientRect().top
+                - chat.getBoundingClientRect().top - r.pan - position.offset;
         }
-        target = clamp(target, 0, max);
-        if (Math.abs(target - chat.scrollTop) > 1) chat.scrollTo({ top: target, behavior: 'instant' });
-        r.needsReveal = false;
-        // One verification on the following paint catches the native observer.
-        if (--r.verify) schedule();
+        target = clamp(target, 0, Math.max(0, chat.scrollHeight - chat.clientHeight));
+        // A single write per real change. Never reset the page scroll position.
+        if (Math.abs(target - current) > 1) chat.scrollTop = target;
     }
 
     function writeViewport(viewport) {
@@ -416,41 +390,54 @@ function createPlatformController() {
     function syncViewport(viewport, measuredBottom) {
         if (Math.abs(viewport.width - lastWidth) > 40) {
             forgetReading();
-            lastUnfocusedHeight = 0;
+            closedHeight = lastUnfocusedHeight = 0;
         }
         lastWidth = viewport.width;
         const editing = isEditable(document.activeElement);
         const layout = iosTouchViewport ? chatLayout(viewport, editing) : null;
-        const view = layout || viewport;
+        // Some dismissals blur while iOS still reports keyboard geometry.
+        // Discard only stale bounds, never re-open a closed chat on a timer.
+        if (layout && !layout.open) closedHeight = reading.full;
+        if (editing || !viewport.normalScale || closedHeight - viewport.height <= keyboardThreshold
+            || document.body.matches('.movingUI,.clg-home-screen')) closedHeight = 0;
+        const view = layout || (closedHeight
+            ? { ...viewport, height: closedHeight, top: 0, inset: 0 } : viewport);
         if (!layout && (!editing || (iosTouchViewport && viewport.height > lastUnfocusedHeight))) {
-            lastUnfocusedHeight = viewport.height;
+            lastUnfocusedHeight = view.height;
         }
         const reduction = Math.max(view.inset, lastUnfocusedHeight - view.height);
-        const keyboardOpen = layout ? layout.open : editing && reduction > 80;
+        const keyboardOpen = layout ? layout.open : editing && reduction > keyboardThreshold;
         const changed = appliedHeight !== view.height || keyboardOpen !== document.body.classList.contains('clg-keyboard-open');
         appliedHeight = view.height;
 
-        if (!keyboardOpen && measuredBottom !== undefined) safeBottom = measuredBottom;
+        // A native pan can already move the entire sheet above the keyboard.
+        // Only consume the part of the home-indicator inset covered by the IME.
+        // Keep its pre-focus value if blur arrives before viewport recovery.
+        if (!keyboardOpen && !closedHeight && measuredBottom !== undefined) safeBottom = measuredBottom;
+        const bottomInset = !keyboardOpen || layout?.inline ? safeBottom
+            : layout ? Math.max(0, safeBottom - layout.inset) : 0;
         setProperty('--clg-keyboard-inset', pixels(keyboardOpen ? view.inset : 0));
-        setProperty('--clg-bottom-safe', pixels(keyboardOpen ? 0 : safeBottom));
+        setProperty('--clg-bottom-safe', pixels(bottomInset));
         setClass('clg-keyboard-open', keyboardOpen);
         writeViewport(view);
         if (layout || changed || measuredBottom !== undefined) {
             const shellHeight = knownFormShell?.offsetHeight || 0;
             setProperty('--clg-composer-overlap', pixels(shellHeight));
-            if (layout) alignChat(layout, shellHeight);
+            if (layout) {
+                alignChat(layout, shellHeight);
+                if (!layout.open) forgetReading();
+            }
         }
     }
 
     function onVisualViewportChange() {
         if (!active) return;
         if (!iosTouchViewport) writeViewport(viewportGeometry(iosTouchViewport));
-        else if (reading && !sampleFrame) sampleTransition();
         schedule();
     }
 
     function onVisibilityChange() {
-        if (document.hidden) { clearTap(); beforeEdit = null; forgetReading(); }
+        if (document.hidden) { closedHeight = 0; clearTap(); beforeEdit = null; forgetReading(); }
         else schedule();
     }
 
@@ -578,6 +565,7 @@ function createPlatformController() {
             rootValuesBefore.set(property, { value: rootStyle.getPropertyValue(property), priority: rootStyle.getPropertyPriority(property) });
         }
         setClass('clg-platform-active', true);
+        if (iosTouchViewport) setClass('clg-ios-viewport', true);
 
         probe = document.createElement('div');
         probe.id = 'clg-safe-area-probe';
@@ -620,6 +608,10 @@ function createPlatformController() {
         document.addEventListener('focusout', onFocusChange, true);
         if (iosTouchViewport) {
             document.addEventListener('beforetoggle', onSwipePickerOpening, true);
+            document.addEventListener('compositionstart', onComposition, true);
+            document.addEventListener('compositionend', onComposition, true);
+            window.visualViewport?.addEventListener('scrollend', onVisualViewportChange, false);
+            window.addEventListener('pageshow', schedule, false);
             document.addEventListener('touchstart', rememberTap, { capture: true, passive: true });
             document.addEventListener('touchmove', clearTap, { capture: true, passive: true });
             document.addEventListener('touchcancel', clearTap, { capture: true, passive: true });
@@ -656,6 +648,10 @@ function createPlatformController() {
         document.removeEventListener('focusout', onFocusChange, true);
         if (iosTouchViewport) {
             document.removeEventListener('beforetoggle', onSwipePickerOpening, true);
+            document.removeEventListener('compositionstart', onComposition, true);
+            document.removeEventListener('compositionend', onComposition, true);
+            window.visualViewport?.removeEventListener('scrollend', onVisualViewportChange, false);
+            window.removeEventListener('pageshow', schedule, false);
             document.removeEventListener('touchstart', rememberTap, true);
             document.removeEventListener('touchmove', clearTap, true);
             document.removeEventListener('touchcancel', clearTap, true);
@@ -691,7 +687,7 @@ function createPlatformController() {
         }
         nativeMeta = null;
         lastMetaContent = null;
-        lastUnfocusedHeight = lastWidth = appliedHeight = safeBottom = 0;
+        closedHeight = lastUnfocusedHeight = lastWidth = appliedHeight = safeBottom = 0;
     }
 
     return Object.freeze({ start, updateMode, stop, refresh: schedule });
@@ -4119,7 +4115,7 @@ function createCLGWallpaperController({context, document:doc=globalThis.document
 
 
 /* MODULE: core.js */
-/* Clear Liquid Glass 6.0.0 · integrated runtime. */
+/* Clear Liquid Glass 6.1.0 · integrated runtime. */
 const CLG_KEY = 'clear_liquid_glass';
 const CLG_NATIVE = [
     ['ai-config-button','生成设置','sliders'],
@@ -4480,7 +4476,7 @@ async function clgInitialize({forceEnable=false}={}) {
         clgModel=CLGProfileModel.create({profiles,mode,onPreview:clgRender,onCommit:clgCommitProfiles});
         clgNativeNeedsRefresh=false;
         clgConflict='';clgStatus='';clgCommittedRevision=legacy.refined?.revision;
-        clgViews.status.textContent='Clear Liquid Glass 6.0.0';clgSetEntries(true);
+        clgViews.status.textContent='Clear Liquid Glass 6.1.0';clgSetEntries(true);
         clgAttachNativeListeners();
         if(legacy.enabled===false&&!forceEnable)return;
         clgRenderer=createCLGRenderer({context:clgContext,onExternalChange:clgExternalChange});
@@ -4810,7 +4806,7 @@ function clgMakeUI() {
     prompt.innerHTML='<h2 id="clg-unsaved-title">保存外观修改？</h2><p>本次修改尚未保存。</p><button type="button" data-clg-choice="save">保存修改</button><button type="button" data-clg-choice="discard">放弃修改</button><button type="button" data-clg-choice="stay">继续编辑</button>';
     const notice=document.createElement('div');notice.id='clg-notice';notice.className='clg-ui';notice.setAttribute('role','status');notice.hidden=true;
     const entry=document.createElement('div');entry.id='clg-extension-settings';entry.className='clg-extension-entry';
-    entry.innerHTML='<b>Clear Liquid Glass 6.0.0</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
+    entry.innerHTML='<b>Clear Liquid Glass 6.1.0</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
     const host=clgId('extensions_settings2')||clgId('extensions_settings')||clgId('rm_extensions_block');
     if(!host)throw new Error('没有找到扩展设置容器。');
     host.append(entry);
