@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 4.1.1 · compiled presentation */
+/* Clear Liquid Glass 4.2.0 · compiled presentation */
 /* MODULE: style.css */
 /* Companion controls. The JSON theme owns native SillyTavern surfaces. */
 .clg-user-appearance-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 14px; margin-bottom: 12px; border-bottom: .5px solid var(--clg-hairline); }
@@ -2118,4 +2118,97 @@ body.clg-enhanced #chat .extraMesButtons > :is(.mes_translate, .sd_message_gen) 
 body.clg-enhanced #chat .extraMesButtons > .mes_copy,
 body.clg-enhanced #chat .extraMesButtons > .mes_copy ~ * {
     order: 2;
+}
+
+/* The first paint contains the sheet and controls. The list owns scrolling. */
+body.clg-enhanced .clg-swipe-panel {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 12px;
+}
+body.clg-enhanced .clg-swipe-header,
+body.clg-enhanced .clg-swipe-card-head,
+body.clg-enhanced .clg-swipe-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+body.clg-enhanced .clg-swipe-header,
+body.clg-enhanced .clg-swipe-card-head {
+    justify-content: space-between;
+}
+body.clg-enhanced .clg-swipe-header .popup-button-close {
+    position: static;
+    width: auto;
+    height: auto;
+}
+body.clg-enhanced .clg-swipe-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overscroll-behavior: contain;
+}
+body.clg-enhanced .clg-swipe-card {
+    padding: 9px 10px;
+    border-radius: 12px;
+    text-align: left;
+}
+body.clg-enhanced .clg-swipe-controls > button,
+body.clg-enhanced .clg-swipe-select {
+    margin: 0;
+    min-height: 32px;
+    min-width: 32px;
+}
+body.clg-enhanced .clg-swipe-panel button[hidden] {
+    display: none;
+}
+body.clg-enhanced .clg-swipe-meta {
+    opacity: .72;
+}
+body.clg-enhanced .clg-swipe-preview {
+    margin: 5px 0 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+}
+body.clg-enhanced .clg-swipe-expanded .clg-swipe-preview {
+    display: block;
+}
+body.clg-enhanced .clg-swipe-footer {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+body.clg-enhanced .clg-swipe-footer label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+body.clg-enhanced .clg-swipe-footer input {
+    width: 5em;
+    text-align: center;
+}
+
+/* Keep both chevrons on the same line above the counter's separate tap area. */
+body.clg-enhanced #chat .mes:has(> .swipeRightBlock > .swipe-picker-enabled) {
+    --clg-swipe-counter-height: 32px;
+    --clg-swipe-counter-gap: 12px;
+}
+body.clg-enhanced #chat .mes:has(> .swipeRightBlock > .swipe-picker-enabled) > .swipeRightBlock {
+    row-gap: var(--clg-swipe-counter-gap) !important;
+}
+body.clg-enhanced #chat .mes > .swipeRightBlock > .swipes-counter.swipe-picker-enabled {
+    box-sizing: border-box;
+    height: var(--clg-swipe-counter-height, 32px);
+    margin-bottom: 0;
+    align-items: center;
+}
+body.clg-enhanced #chat .mes:has(> .swipeRightBlock > .swipe-picker-enabled) > .swipe_left {
+    bottom: calc(var(--clg-swipe-counter-height) + var(--clg-swipe-counter-gap));
 }

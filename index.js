@@ -1,4 +1,6 @@
-/* Clear Liquid Glass 4.1.1 · integrated appearance and manual-save runtime.
+import { createSwipePicker } from './swipe-picker.js?v=4.2.0';
+
+/* Clear Liquid Glass 4.2.0 · integrated appearance and manual-save runtime.
  * Build: 2026-12-07. Existing A/B theme JSON are retained.
  */
 /* MODULE: platform-controller.js */
@@ -3968,7 +3970,7 @@ function createCLGWallpaperController({context, document:doc=globalThis.document
 
 
 /* MODULE: core.js */
-/* Clear Liquid Glass 4.1.1 · integrated runtime. */
+/* Clear Liquid Glass 4.2.0 · integrated runtime. */
 const CLG_KEY = 'clear_liquid_glass';
 const CLG_NATIVE = [
     ['ai-config-button','生成设置','sliders'],
@@ -3987,6 +3989,7 @@ const clgCopy = value => CLGProfileModel.clone(value);
 const clgNavIcon = key => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (CLG_NAV_PATHS[key] || CLG_NAV_PATHS.grid) + '</svg>';
 const clgChevron = '<svg viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 4 6 6-6 6"/></svg>';
 const clgPlatform = createPlatformController();
+const clgSwipePicker = createSwipePicker();
 const clgAdapter = createThemeAdapter({context:clgContext,report:message=>clgReport(message)});
 const clgTransactions = createCLGSettingsTransaction({context:clgContext,adapter:clgAdapter,key:CLG_KEY});
 const clgHome = createCLGHomeController({context:clgContext});
@@ -4240,7 +4243,7 @@ function clgDeactivate({invalidate=true}={}) {
     clgCloseSheet(clgViews?.appearance,{immediate:true});clgCloseMenu({immediate:true});
     for(const unbind of clgNativeMotionBindings.values())unbind();
     clgNativeMotionBindings.clear();
-    clgPlatform.stop();clgHome.stop();
+    clgPlatform.stop();clgHome.stop();clgSwipePicker.stop();
     clgWallpaper.release();
     clgRenderer?.release();clgRenderer=null;
     CLGFonts.release();
@@ -4328,7 +4331,7 @@ async function clgInitialize({forceEnable=false}={}) {
         clgModel=CLGProfileModel.create({profiles,mode,onPreview:clgRender,onCommit:clgCommitProfiles});
         clgNativeNeedsRefresh=false;
         clgConflict='';clgStatus='';clgCommittedRevision=legacy.refined?.revision;
-        clgViews.status.textContent='Clear Liquid Glass 4.1.1';clgSetEntries(true);
+        clgViews.status.textContent='Clear Liquid Glass 4.2.0';clgSetEntries(true);
         clgAttachNativeListeners();
         if(legacy.enabled===false&&!forceEnable)return;
         clgRenderer=createCLGRenderer({context:clgContext,onExternalChange:clgExternalChange});
@@ -4338,7 +4341,7 @@ async function clgInitialize({forceEnable=false}={}) {
         try {
             clgRender(profiles[mode],mode);
             clgNativePanelTools();clgViews.toolbar.hidden=false;
-            clgPlatform.start(mode);clgHome.start();clgRefreshChatAppearance();
+            clgPlatform.start(mode);clgHome.start();clgSwipePicker.start();clgRefreshChatAppearance();
             if(wasEditing)clgBeginDraft();
             if(reopenAppearance&&clgRequestedView==='appearance'){clgUI.refresh();clgViews.appearance.showModal();}
             else if(reopenMenu&&clgRequestedView==='menu'){clgViews.menu.showModal();clgViews.menuButton.setAttribute('aria-expanded','true');}
@@ -4658,7 +4661,7 @@ function clgMakeUI() {
     prompt.innerHTML='<h2 id="clg-unsaved-title">保存外观修改？</h2><p>本次修改尚未保存。</p><button type="button" data-clg-choice="save">保存修改</button><button type="button" data-clg-choice="discard">放弃修改</button><button type="button" data-clg-choice="stay">继续编辑</button>';
     const notice=document.createElement('div');notice.id='clg-notice';notice.className='clg-ui';notice.setAttribute('role','status');notice.hidden=true;
     const entry=document.createElement('div');entry.id='clg-extension-settings';entry.className='clg-extension-entry';
-    entry.innerHTML='<b>Clear Liquid Glass 4.1.1</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
+    entry.innerHTML='<b>Clear Liquid Glass 4.2.0</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
     const host=clgId('extensions_settings2')||clgId('extensions_settings')||clgId('rm_extensions_block');
     if(!host)throw new Error('没有找到扩展设置容器。');
     host.append(entry);
