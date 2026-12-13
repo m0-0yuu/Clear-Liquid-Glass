@@ -1,7 +1,7 @@
-import { createSwipePicker } from './swipe-picker.js?v=5.2.0';
+import { createSwipePicker } from './swipe-picker.js?v=6.0.0';
 
-/* Clear Liquid Glass 5.2.0 · integrated appearance and manual-save runtime.
- * Build: 2026-12-07. Existing A/B theme JSON are retained.
+/* Clear Liquid Glass 6.0.0 · integrated appearance and manual-save runtime.
+ * Build: 2026-12-13. Existing A/B theme JSON are retained.
  */
 /* MODULE: platform-controller.js */
 const createPlatformController = (() => {
@@ -14,6 +14,7 @@ const createPlatformController = (() => {
 const ROOT_PROPERTIES = [
     '--clg-composer-overlap',
     '--clg-viewport-height', '--clg-viewport-width', '--clg-viewport-top', '--clg-viewport-left',
+    '--clg-ios-sheet', '--clg-ios-pan', '--clg-ios-gap',
     '--clg-keyboard-inset', '--clg-bottom-safe',
     '--clg-safe-top', '--clg-safe-right', '--clg-safe-bottom', '--clg-safe-left',
     ...['options', 'extensions'].flatMap(name => ['left', 'anchor-y', 'max-height', 'width']
@@ -35,7 +36,7 @@ const pixels = value => `${Math.round(Math.max(0, value) * 100) / 100}px`;
  * repeatedly resize the app beneath the user's fingers. The keyboard inset is
  * informative; the usable height is the measured viewport, not screen.height.
  */
-function viewportGeometry() {
+function viewportGeometry(ios = false) {
     const root = document.documentElement;
     const layoutHeight = Math.max(validNumber(window.innerHeight), validNumber(root.clientHeight), 1);
     const layoutWidth = Math.max(validNumber(root.clientWidth), validNumber(window.innerWidth), 1);
@@ -43,10 +44,12 @@ function viewportGeometry() {
     const normalScale = viewport && Math.abs(validNumber(viewport.scale, 1) - 1) < 0.02;
     const height = normalScale ? validNumber(viewport.height, layoutHeight) : layoutHeight;
     const width = normalScale ? validNumber(viewport.width, layoutWidth) : layoutWidth;
-    const top = normalScale ? Math.max(0, validNumber(viewport.offsetTop)) : 0;
+    // Ignore a stale keyboard pan once the visible strip fills the layout.
+    const rawTop = normalScale ? Math.max(0, validNumber(viewport.offsetTop)) : 0;
+    const top = ios ? clamp(rawTop, 0, layoutHeight - height) : rawTop;
     const left = normalScale ? Math.max(0, validNumber(viewport.offsetLeft)) : 0;
     const inset = normalScale ? Math.max(0, layoutHeight - height - top) : 0;
-    return { height, width, top, left, inset, normalScale };
+    return { height, width, top, left, inset, normalScale, layoutHeight };
 }
 
 function isEditable(element) {
@@ -59,15 +62,14 @@ function isEditable(element) {
 
 // Message identity survives edits and new replies. Its offset is relative to
 // the chat, so panning the outer page to reveal a caret does not change it.
-function chatReadingPosition(chat) {
+function chatReadingPosition(chat, pan = 0) {
     if (!chat?.clientHeight) return null;
     const atBottom = chat.scrollTop >= chat.scrollHeight - chat.clientHeight - 2;
     const last = chat.lastElementChild;
-    if (atBottom && last?.matches('.mes')) return { message: last, bottom: true };
-    const messages = chat.querySelectorAll(':scope > .mes');
+    const messages = chat.children;
     if (!messages.length) return null;
-    if (atBottom) return { message: messages[messages.length - 1], bottom: true };
-    const top = chat.getBoundingClientRect().top;
+    if (atBottom) return { message: last, bottom: true };
+    const top = chat.getBoundingClientRect().top + pan;
     let lo = 0;
     let hi = messages.length - 1;
     while (lo < hi) {
@@ -75,6 +77,8 @@ function chatReadingPosition(chat) {
         if (messages[mid].getBoundingClientRect().bottom <= top) lo = mid + 1;
         else hi = mid;
     }
+    // A hidden spacer or the "show more" control may sit before the rows.
+    while (lo < messages.length - 1 && !messages[lo].matches('.mes')) lo++;
     const message = messages[lo];
     return { message, offset: message.getBoundingClientRect().top - top };
 }
@@ -120,8 +124,7 @@ function createPlatformController() {
     let appliedHeight = 0;
     let safeBottom = 0;
     let reading = null;
-    let readingObserver = null;
-    let readingFrame = 0;
+    let beforeEdit = null;
     const menus = new Map();
     const rootValuesBefore = new Map();
     const lastRootValues = new Map();
@@ -135,15 +138,21 @@ function createPlatformController() {
         pendingMenu = null;
     }
 
-    function onMenuPress(event) {
+    function onPointerPress(event) {
         if (!(event.target instanceof Element)) return;
-        if (readingObserver || readingFrame) forgetReading();
+        if (iosTouchViewport) {
+            beforeEdit = null;
+            if (event.target.closest('#chat .mes_edit, #chat .mes_reasoning_edit')) {
+                const chat = document.getElementById('chat');
+                beforeEdit = { chat, at: performance.now(), position: chatReadingPosition(chat, reading?.pan || 0) };
+            }
+        }
         const definition = MENU_DEFINITIONS.find(item => event.target.closest('#' + item.button));
         if (!definition) {
             releaseMenu();
             return;
         }
-        const viewport = viewportGeometry();
+        const viewport = viewportGeometry(iosTouchViewport);
         if (!knownComposer?.contains(document.activeElement) || !isEditable(document.activeElement)
             || Math.max(viewport.inset, lastUnfocusedHeight - viewport.height) <= 80) return;
         releaseMenu();
@@ -186,91 +195,215 @@ function createPlatformController() {
         document.body.classList.toggle(name, enabled);
     }
 
-    function cancelReadingRestore() {
-        readingObserver?.disconnect();
-        readingObserver = null;
-        if (readingFrame) window.cancelAnimationFrame(readingFrame);
-        readingFrame = 0;
+    // Safari can pan the visual viewport without resizing the layout viewport.
+    // A native dismissal may blur before the resize, or never blur at all.
+    const chatEditor = '#send_textarea, #chat :is(.edit_textarea, .reasoning_edit_textarea)';
+    let tap = null;
+    let sampleUntil = 0;
+    let sampleFrame = 0;
+
+    function cancelSamples() {
+        if (sampleFrame) window.cancelAnimationFrame(sampleFrame);
+        sampleFrame = 0;
+        sampleUntil = 0;
+    }
+
+    // During focus transitions, check geometry even if WebKit coalesces events.
+    // Do not measure menus, force layout or poll while the user types.
+    function sampleTransition() {
+        if (!active || !iosTouchViewport || !reading || document.hidden) return;
+        sampleUntil = performance.now() + 800;
+        if (sampleFrame) return;
+        function sample() {
+            sampleFrame = 0;
+            if (!active || !reading || document.hidden) return;
+            const v = viewportGeometry(iosTouchViewport);
+            if (v.height !== reading.height || v.top !== reading.top || v.width !== lastWidth
+                || v.layoutHeight !== reading.layoutHeight || !v.normalScale
+                || (reading.released && reading.full - v.height <= 80 && performance.now() >= reading.deadline)) schedule();
+            if (reading && performance.now() < sampleUntil) sampleFrame = window.requestAnimationFrame(sample);
+        }
+        sampleFrame = window.requestAnimationFrame(sample);
     }
 
     function forgetReading() {
-        cancelReadingRestore();
+        cancelSamples();
         if (!reading) return;
-        reading.chat.removeEventListener('touchstart', onReadingGesture);
         reading.chat.removeEventListener('touchmove', onReadingGesture);
         reading.chat.removeEventListener('wheel', onReadingGesture);
         reading = null;
+        setClass('clg-ios-chat-layout', false);
     }
 
     function onReadingGesture() {
-        if (readingObserver || readingFrame) { forgetReading(); return; }
-        if (reading && reading.gestureStart === null) reading.gestureStart = reading.chat.scrollTop;
+        if (!reading) return;
+        if (reading.gestureStart == null) reading.gestureStart = reading.chat.scrollTop;
+        reading.verify = 0;
     }
 
-    function restoreReading() {
-        readingFrame = 0;
-        if (!reading) return;
-        const { chat, editor, position, fullHeight } = reading;
-        if (document.activeElement !== editor || !chat.isConnected || position.message.parentElement !== chat) {
-            forgetReading();
-            return;
-        }
-        const max = Math.max(0, chat.scrollHeight - chat.clientHeight);
-        const target = position.bottom ? max : clamp(chat.scrollTop + position.message.getBoundingClientRect().top
-            - chat.getBoundingClientRect().top - position.offset, 0, max);
-        if (Math.abs(target - chat.scrollTop) > 1) chat.scrollTo({ top: target, behavior: 'instant' });
-        if (appliedHeight >= fullHeight - 2) forgetReading();
-    }
-
-    function trackReading(viewport, reduction, keyboardOpen) {
-        const editor = document.activeElement;
-        if (!viewport.normalScale || document.hidden || document.body.classList.contains('movingUI')
-            || document.body.classList.contains('clg-home-screen')
-            || !editor?.matches('#send_textarea, #chat :is(.edit_textarea, .reasoning_edit_textarea)')) {
-            if (reading) forgetReading();
-            return;
-        }
-        if (reading && (reading.editor !== editor || !reading.chat.isConnected)) forgetReading();
-        if (!reading && reduction > 1) {
-            const chat = document.getElementById('chat');
-            const position = chatReadingPosition(chat);
-            if (!position) return;
-            reading = {
-                chat, editor, position, fullHeight: Math.max(lastUnfocusedHeight, viewport.height + viewport.inset),
-                opened: false, gestureStart: null,
-            };
-            chat.addEventListener('touchstart', onReadingGesture, { passive: true });
-            chat.addEventListener('touchmove', onReadingGesture, { passive: true });
-            chat.addEventListener('wheel', onReadingGesture, { passive: true });
-        }
-        if (!reading) return;
-        if (reading.gestureStart !== null && viewport.height !== appliedHeight) {
-            if (Math.abs(reading.chat.scrollTop - reading.gestureStart) > 1) {
-                const position = chatReadingPosition(reading.chat);
-                if (!position) { forgetReading(); return; }
-                reading.position = position;
+    function beginReading(editor, viewport) {
+        const chat = document.getElementById('chat');
+        if (!chat?.clientHeight || !editor?.matches(chatEditor) || !isEditable(editor)
+            || !viewport.normalScale || document.hidden || document.body.matches('.movingUI,.clg-home-screen')
+            || !document.body.classList.contains('clg-enhanced')) return;
+        // The native pencil replaces prose with a textarea, focuses it and
+        // may scroll before focusin. Prefer the position before that edit.
+        const prior = editor.id !== 'send_textarea' && beforeEdit?.chat === chat
+            && performance.now() - beforeEdit.at < 900 ? beforeEdit.position : null;
+        beforeEdit = null;
+        if (reading?.chat === chat) {
+            if (prior || reading.userMoved || reading.released) {
+                reading.position = prior || chatReadingPosition(chat, reading.pan);
+                reading.userMoved = false;
             }
             reading.gestureStart = null;
-        }
-        if (keyboardOpen) {
-            reading.opened = true;
-            if (readingObserver || readingFrame) cancelReadingRestore();
+            reading.editor = editor;
+            reading.released = false;
+            reading.deadline = 0;
+            reading.needsReveal = true;
             return;
         }
-        if (!reading.opened) {
-            if (reduction <= 1) forgetReading();
-            return;
+        forgetReading();
+        reading = {
+            chat, editor, position: prior || chatReadingPosition(chat), full: Math.max(lastUnfocusedHeight, viewport.height, viewport.layoutHeight),
+            pan: 0, gap: 0, height: viewport.height, top: viewport.top, layoutHeight: viewport.layoutHeight,
+            opened: false, released: false, deadline: 0, verify: 0, needsReveal: true, userMoved: false,
+        };
+        chat.addEventListener('touchmove', onReadingGesture, { passive: true });
+        chat.addEventListener('wheel', onReadingGesture, { passive: true });
+    }
+
+    // Focus on a genuine tap before Safari's implicit click can pan the page.
+    // Let the native click place the caret. Never cancel selection, drag or IME.
+    function rememberTap(event) {
+        tap = null;
+        const el = event.target;
+        if (el?.id !== 'send_textarea' || document.activeElement === el || !isEditable(el)
+            || event.touches.length !== 1 || document.body.matches('.movingUI,.clg-home-screen')
+            || !document.body.classList.contains('clg-enhanced') || !viewportGeometry(iosTouchViewport).normalScale) return;
+        const point = event.touches[0];
+        tap = { el, x: point.clientX, y: point.clientY, time: event.timeStamp };
+    }
+
+    function clearTap() { tap = null; }
+
+    function focusTap(event) {
+        const start = tap;
+        clearTap();
+        if (!start || event.defaultPrevented || event.target !== start.el || event.touches.length
+            || event.timeStamp - start.time > 320 || document.activeElement === start.el
+            || !start.el.isConnected || !isEditable(start.el)) return;
+        const point = event.changedTouches[0];
+        if (point && Math.hypot(start.x - point.clientX, start.y - point.clientY) <= 8) {
+            start.el.focus({ preventScroll: true });
         }
-        if (readingObserver || readingFrame) return;
-        // Register on dismissal, after the host's chat ResizeObserver. Check
-        // the final layout before paint, including a keyboard-only dismissal
-        // that keeps the textarea focused and never dispatches focusout.
-        if (window.ResizeObserver) {
-            readingObserver = new ResizeObserver(restoreReading);
-            readingObserver.observe(reading.chat, { box: 'border-box' });
-        } else {
-            readingFrame = window.requestAnimationFrame(restoreReading);
+    }
+
+    function onFocusChange(event) {
+        if (iosTouchViewport) {
+            if (event.type === 'focusin' && event.target?.matches?.(chatEditor)) {
+                beginReading(event.target, viewportGeometry(iosTouchViewport));
+            }
+            if (reading) sampleTransition();
         }
+        schedule();
+    }
+
+    function chatLayout(v, editing) {
+        const editor = document.activeElement;
+        if (!v.normalScale || document.hidden || document.body.matches('.movingUI,.clg-home-screen')
+            || !document.body.classList.contains('clg-enhanced') || (editing && !editor.matches(chatEditor))) {
+            forgetReading();
+            return null;
+        }
+        if (reading && !reading.chat.isConnected) forgetReading();
+        if (editing && (!reading || reading.editor !== editor)) beginReading(editor, v);
+        const r = reading;
+        if (!r) return null;
+        r.height = v.height;
+        r.top = v.top;
+        r.layoutHeight = v.layoutHeight;
+        const now = performance.now();
+        const reduction = Math.max(0, r.full - v.height);
+        if (!r.opened) {
+            if (!editing) { forgetReading(); return null; }
+            if (reduction <= 80) return null;
+            r.opened = true;
+        }
+        if (editing && r.released && reduction > 80) {
+            r.released = false;
+            r.needsReveal = true;
+        }
+        if (!r.released && (!editing || reduction <= 80)) {
+            // On blur restore the full sheet immediately, even if the keyboard
+            // still reports its OLD size. The menu uses actual bounds separately.
+            r.released = true;
+            r.deadline = now + 680;
+            sampleTransition();
+        }
+        // On an old, keyboard-sized report with no editor, don't put the
+        // form back in mid-air when the verification window ends. A new
+        // focus or an actual resize re-evaluates this without an idle loop.
+        if (r.released && now >= r.deadline && reduction <= 80) {
+            forgetReading();
+            return null;
+        }
+        // Never carry a stale offsetTop into a fully expanded viewport.
+        const pan = r.released ? 0 : clamp(v.top, 0, reduction);
+        // A small residual height difference can be browser chrome. Keep
+        // following that edge instead of snapping when the session ends.
+        const gap = r.released && reduction > 80 ? 0 : reduction - pan;
+        const changed = r.pan !== pan || r.gap !== gap || r.needsReveal;
+        if (changed && r.gestureStart != null) {
+            if (Math.abs(r.chat.scrollTop - r.gestureStart) > 1) r.userMoved = true;
+            r.gestureStart = null;
+        }
+        if (changed && (r.userMoved || (r.position && r.position.message.parentElement !== r.chat))) {
+            r.position = chatReadingPosition(r.chat, r.pan);
+        }
+        setClass('clg-ios-chat-layout', true);
+        r.pan = pan;
+        r.gap = gap;
+        if (changed) r.verify = 2;
+        setProperty('--clg-ios-sheet', pixels(r.full));
+        setProperty('--clg-ios-pan', pixels(pan));
+        setProperty('--clg-ios-gap', pixels(gap));
+        return {
+            ...v, height: r.full - pan - gap, top: pan, inset: gap,
+            open: !r.released && reduction > 80,
+        };
+    }
+
+    function alignChat(layout, shellHeight) {
+        const r = reading;
+        if (!layout || !r) return;
+        const { chat, position, editor } = r;
+        const shellChanged = shellHeight !== r.shellHeight;
+        r.shellHeight = shellHeight;
+        if (shellChanged && !r.userMoved && r.gestureStart == null && position?.bottom) r.verify = 2;
+        if (!r.verify) return;
+        const max = Math.max(0, chat.scrollHeight - chat.clientHeight);
+        const top = chat.getBoundingClientRect().top + r.pan;
+        let target = chat.scrollTop;
+        if (position?.message.parentElement === chat) {
+            target = position.bottom ? max : target + position.message.getBoundingClientRect().top - top - position.offset;
+        }
+        // Editing a past reply must not be pulled below the composer by the
+        // host's bottom alignment. Never write textarea state or selection.
+        if (!r.released && editor.id !== 'send_textarea' && editor.isConnected && !r.userMoved) {
+            const rect = editor.getBoundingClientRect();
+            const floor = layout.top + layout.height - shellHeight - 10;
+            const ceiling = top + 8;
+            const shift = target - chat.scrollTop;
+            if (rect.bottom - shift > floor) target = chat.scrollTop + rect.bottom - floor;
+            else if (rect.top - shift < ceiling && rect.height <= floor - ceiling)
+                target = chat.scrollTop + rect.top - ceiling;
+        }
+        target = clamp(target, 0, max);
+        if (Math.abs(target - chat.scrollTop) > 1) chat.scrollTo({ top: target, behavior: 'instant' });
+        r.needsReveal = false;
+        // One verification on the following paint catches the native observer.
+        if (--r.verify) schedule();
     }
 
     function writeViewport(viewport) {
@@ -287,36 +420,37 @@ function createPlatformController() {
         }
         lastWidth = viewport.width;
         const editing = isEditable(document.activeElement);
-        if (!editing || (iosTouchViewport && viewport.height > lastUnfocusedHeight)) lastUnfocusedHeight = viewport.height;
-        const reduction = Math.max(viewport.inset, lastUnfocusedHeight - viewport.height);
-        const keyboardOpen = editing && reduction > 80;
-        const changed = appliedHeight !== viewport.height || keyboardOpen !== document.body.classList.contains('clg-keyboard-open');
-        if (iosTouchViewport) trackReading(viewport, reduction, keyboardOpen);
-        appliedHeight = viewport.height;
+        const layout = iosTouchViewport ? chatLayout(viewport, editing) : null;
+        const view = layout || viewport;
+        if (!layout && (!editing || (iosTouchViewport && viewport.height > lastUnfocusedHeight))) {
+            lastUnfocusedHeight = viewport.height;
+        }
+        const reduction = Math.max(view.inset, lastUnfocusedHeight - view.height);
+        const keyboardOpen = layout ? layout.open : editing && reduction > 80;
+        const changed = appliedHeight !== view.height || keyboardOpen !== document.body.classList.contains('clg-keyboard-open');
+        appliedHeight = view.height;
 
-        // Commit the insets and chat bounds together. Leaving the old bottom
-        // padding in place for one frame can clamp the chat to the wrong end.
         if (!keyboardOpen && measuredBottom !== undefined) safeBottom = measuredBottom;
-        setProperty('--clg-keyboard-inset', pixels(keyboardOpen ? viewport.inset : 0));
+        setProperty('--clg-keyboard-inset', pixels(keyboardOpen ? view.inset : 0));
         setProperty('--clg-bottom-safe', pixels(keyboardOpen ? 0 : safeBottom));
         setClass('clg-keyboard-open', keyboardOpen);
-        writeViewport(viewport);
-        if (changed || measuredBottom !== undefined) {
-            setProperty('--clg-composer-overlap', pixels(knownFormShell?.offsetHeight || 0));
+        writeViewport(view);
+        if (layout || changed || measuredBottom !== undefined) {
+            const shellHeight = knownFormShell?.offsetHeight || 0;
+            setProperty('--clg-composer-overlap', pixels(shellHeight));
+            if (layout) alignChat(layout, shellHeight);
         }
     }
 
     function onVisualViewportChange() {
-        // Update the chat bounds in this event, before the deferred layout pass.
         if (!active) return;
-        const viewport = viewportGeometry();
-        if (iosTouchViewport) syncViewport(viewport);
-        else writeViewport(viewport);
+        if (!iosTouchViewport) writeViewport(viewportGeometry(iosTouchViewport));
+        else if (reading && !sampleFrame) sampleTransition();
         schedule();
     }
 
     function onVisibilityChange() {
-        if (document.hidden) forgetReading();
+        if (document.hidden) { clearTap(); beforeEdit = null; forgetReading(); }
         else schedule();
     }
 
@@ -380,7 +514,8 @@ function createPlatformController() {
         if (!active || !probe?.isConnected) return;
         observeNativeElements();
         trackMenuPanels();
-        const viewport = viewportGeometry();
+        const viewport = viewportGeometry(iosTouchViewport);
+        if (iosTouchViewport && (document.hidden || viewport.height < 1 || viewport.width < 1)) return;
         const safeStyle = getComputedStyle(probe);
         const safe = {
             top: parseFloat(safeStyle.paddingTop) || 0,
@@ -480,10 +615,16 @@ function createPlatformController() {
         window.addEventListener('orientationchange', schedule, { passive: true });
         window.visualViewport?.addEventListener('resize', onVisualViewportChange, { passive: true });
         window.visualViewport?.addEventListener('scroll', onVisualViewportChange, { passive: true });
-        document.addEventListener('pointerdown', onMenuPress, true);
-        document.addEventListener('focusin', schedule);
-        document.addEventListener('focusout', schedule);
-        if (iosTouchViewport) document.addEventListener('beforetoggle', onSwipePickerOpening, true);
+        document.addEventListener('pointerdown', onPointerPress, true);
+        document.addEventListener('focusin', onFocusChange, true);
+        document.addEventListener('focusout', onFocusChange, true);
+        if (iosTouchViewport) {
+            document.addEventListener('beforetoggle', onSwipePickerOpening, true);
+            document.addEventListener('touchstart', rememberTap, { capture: true, passive: true });
+            document.addEventListener('touchmove', clearTap, { capture: true, passive: true });
+            document.addEventListener('touchcancel', clearTap, { capture: true, passive: true });
+            document.addEventListener('touchend', focusTap, { capture: true, passive: true });
+        }
         document.addEventListener('click', schedule, true);
         document.addEventListener('visibilitychange', onVisibilityChange);
         measure();
@@ -492,6 +633,8 @@ function createPlatformController() {
     function stop() {
         if (!active) return;
         active = false;
+        beforeEdit = null;
+        clearTap();
         forgetReading();
         if (frame) window.cancelAnimationFrame(frame);
         frame = 0;
@@ -507,11 +650,17 @@ function createPlatformController() {
         window.removeEventListener('orientationchange', schedule);
         window.visualViewport?.removeEventListener('resize', onVisualViewportChange);
         window.visualViewport?.removeEventListener('scroll', onVisualViewportChange);
-        document.removeEventListener('pointerdown', onMenuPress, true);
+        document.removeEventListener('pointerdown', onPointerPress, true);
         releaseMenu();
-        document.removeEventListener('focusin', schedule);
-        document.removeEventListener('focusout', schedule);
-        if (iosTouchViewport) document.removeEventListener('beforetoggle', onSwipePickerOpening, true);
+        document.removeEventListener('focusin', onFocusChange, true);
+        document.removeEventListener('focusout', onFocusChange, true);
+        if (iosTouchViewport) {
+            document.removeEventListener('beforetoggle', onSwipePickerOpening, true);
+            document.removeEventListener('touchstart', rememberTap, true);
+            document.removeEventListener('touchmove', clearTap, true);
+            document.removeEventListener('touchcancel', clearTap, true);
+            document.removeEventListener('touchend', focusTap, true);
+        }
         document.removeEventListener('click', schedule, true);
         document.removeEventListener('visibilitychange', onVisibilityChange);
         probe?.remove();
@@ -3970,7 +4119,7 @@ function createCLGWallpaperController({context, document:doc=globalThis.document
 
 
 /* MODULE: core.js */
-/* Clear Liquid Glass 5.2.0 · integrated runtime. */
+/* Clear Liquid Glass 6.0.0 · integrated runtime. */
 const CLG_KEY = 'clear_liquid_glass';
 const CLG_NATIVE = [
     ['ai-config-button','生成设置','sliders'],
@@ -4331,7 +4480,7 @@ async function clgInitialize({forceEnable=false}={}) {
         clgModel=CLGProfileModel.create({profiles,mode,onPreview:clgRender,onCommit:clgCommitProfiles});
         clgNativeNeedsRefresh=false;
         clgConflict='';clgStatus='';clgCommittedRevision=legacy.refined?.revision;
-        clgViews.status.textContent='Clear Liquid Glass 5.2.0';clgSetEntries(true);
+        clgViews.status.textContent='Clear Liquid Glass 6.0.0';clgSetEntries(true);
         clgAttachNativeListeners();
         if(legacy.enabled===false&&!forceEnable)return;
         clgRenderer=createCLGRenderer({context:clgContext,onExternalChange:clgExternalChange});
@@ -4661,7 +4810,7 @@ function clgMakeUI() {
     prompt.innerHTML='<h2 id="clg-unsaved-title">保存外观修改？</h2><p>本次修改尚未保存。</p><button type="button" data-clg-choice="save">保存修改</button><button type="button" data-clg-choice="discard">放弃修改</button><button type="button" data-clg-choice="stay">继续编辑</button>';
     const notice=document.createElement('div');notice.id='clg-notice';notice.className='clg-ui';notice.setAttribute('role','status');notice.hidden=true;
     const entry=document.createElement('div');entry.id='clg-extension-settings';entry.className='clg-extension-entry';
-    entry.innerHTML='<b>Clear Liquid Glass 5.2.0</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
+    entry.innerHTML='<b>Clear Liquid Glass 6.0.0</b><p id="clg-runtime-status"></p><button type="button" class="menu_button" id="clg-settings-entry">打开外观设置</button><button type="button" class="menu_button" id="clg-enable-nav">启用 Clear 导航</button><button type="button" class="menu_button" id="clg-native-nav">恢复原版导航</button>';
     const host=clgId('extensions_settings2')||clgId('extensions_settings')||clgId('rm_extensions_block');
     if(!host)throw new Error('没有找到扩展设置容器。');
     host.append(entry);

@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 5.2.0 · compiled presentation */
+/* Clear Liquid Glass 6.0.0 · compiled presentation */
 /* MODULE: style.css */
 /* Companion controls. The JSON theme owns native SillyTavern surfaces. */
 .clg-user-appearance-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 14px; margin-bottom: 12px; border-bottom: .5px solid var(--clg-hairline); }
@@ -2106,6 +2106,36 @@ body.clg-navigation #top-settings-holder > .drawer {
 }
 body.clg-navigation #top-settings-holder > .drawer > :is(.drawer-toggle, .drawer-content) {
     pointer-events: auto;
+}
+
+/* iOS chat only. Keep history rendered above the visible strip while
+   WebKit pans. A pan consumes part of the keyboard height: lift only by
+   the remaining gap. Neither the form nor the wallpaper gets transformed. */
+body.clg-ios-chat-layout.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #sheld {
+    --clg-ios-header: var(--topBarBlockSize, 64px);
+    top: calc(env(safe-area-inset-top, 0px) + var(--clg-ios-header));
+    --clg-ios-room: calc(var(--clg-ios-sheet) - env(safe-area-inset-top, 0px) - var(--clg-ios-header));
+    height: var(--clg-ios-room);
+    max-height: var(--clg-ios-room);
+    overflow: clip;
+}
+body.clg-ios-chat-layout.clg-platform-active.clg-enhanced.clg-navigation:not(.movingUI):not(.clg-home-screen) #sheld { --clg-ios-header: 0px; }
+body.clg-ios-chat-layout.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #sheld > #chat {
+    overflow-anchor: none;
+    scroll-behavior: auto;
+    /* In landscape the two paddings together can exceed the flex height. */
+    --clg-ios-end: min(var(--clg-ios-room), 14px + var(--clg-composer-overlap, 0px) + var(--clg-ios-gap));
+    --clg-ios-start: calc(10px + var(--clg-ios-pan));
+    padding-top: min(var(--clg-ios-start), var(--clg-ios-room) - var(--clg-ios-end));
+    padding-bottom: var(--clg-ios-end);
+    scroll-padding-top: var(--clg-ios-pan);
+    scroll-padding-bottom: calc(var(--clg-composer-overlap, 0px) + var(--clg-ios-gap));
+}
+body.clg-ios-chat-layout.clg-platform-active.clg-enhanced.clg-navigation:not(.movingUI):not(.clg-home-screen) #sheld > #chat {
+    --clg-ios-start: calc(var(--topBarBlockSize, 64px) + 10px + var(--clg-ios-pan));
+}
+body.clg-ios-chat-layout.clg-platform-active.clg-enhanced:not(.movingUI):not(.clg-home-screen) #sheld > #form_sheld {
+    bottom: var(--clg-ios-gap);
 }
 
 /* Swap the two pairs in the native expanded message actions. */
