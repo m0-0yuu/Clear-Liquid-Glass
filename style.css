@@ -1,4 +1,4 @@
-/* Clear Liquid Glass 4.2.0 · compiled presentation */
+/* Clear Liquid Glass 5.0.0 · compiled presentation */
 /* MODULE: style.css */
 /* Companion controls. The JSON theme owns native SillyTavern surfaces. */
 .clg-user-appearance-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 14px; margin-bottom: 12px; border-bottom: .5px solid var(--clg-hairline); }
@@ -2078,7 +2078,7 @@ body.clg-platform-active.clg-enhanced :is(
 }
 
 /* The popup supplies the glass. Use the shared control fill for its selection. */
-body.clg-enhanced .swipe_picker_popup .swipe_picker_block[highlight] {
+body.clg-enhanced .swipe_picker_popup:not(.clg-swipe-popup) .swipe_picker_block[highlight] {
     background-color: var(--clg-control-fill, rgb(255 255 255 / .12));
     border-color: var(--SmartThemeBodyColor, currentColor);
     border-color: color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 55%, transparent);
@@ -2120,95 +2120,267 @@ body.clg-enhanced #chat .extraMesButtons > .mes_copy ~ * {
     order: 2;
 }
 
-/* The first paint contains the sheet and controls. The list owns scrolling. */
-body.clg-enhanced .clg-swipe-panel {
+/* The outer popup inherits the same active A/B material as other CLG sheets.
+   Only the list scrolls. No nested filters, hover fill or button tiles. */
+body.clg-enhanced .clg-swipe-popup {
+    min-height: 0;
+}
+body.clg-enhanced .clg-swipe-popup .popup-content {
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    flex: 1 1 auto;
-    min-height: 0;
-    gap: 12px;
+    overflow: hidden;
 }
+body.clg-enhanced .clg-swipe-panel {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    gap: 10px;
+    -webkit-tap-highlight-color: transparent;
+    text-align: left;
+}
+body.clg-enhanced .clg-swipe-panel [hidden] { display: none !important; }
 body.clg-enhanced .clg-swipe-header,
-body.clg-enhanced .clg-swipe-card-head,
-body.clg-enhanced .clg-swipe-controls {
+body.clg-enhanced .clg-swipe-controls,
+body.clg-enhanced .clg-swipe-pages,
+body.clg-enhanced .clg-swipe-jump,
+body.clg-enhanced .clg-swipe-jump label {
     display: flex;
     align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    flex: none;
 }
-body.clg-enhanced .clg-swipe-header,
-body.clg-enhanced .clg-swipe-card-head {
+body.clg-enhanced .clg-swipe-header {
     justify-content: space-between;
+    position: static;
+    gap: 10px;
+}
+body.clg-enhanced .clg-swipe-header h3 {
+    margin: 0;
+    text-align: left;
+    outline: none;
 }
 body.clg-enhanced .clg-swipe-header .popup-button-close {
     position: static;
-    width: auto;
-    height: auto;
+    display: grid !important;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    margin: -3px -5px -3px 0;
+    padding: 0;
+    font-size: 1.2em;
+    opacity: .55;
+    color: inherit;
+    filter: none;
+    border: 0;
+    border-radius: 50%;
+    cursor: pointer;
 }
 body.clg-enhanced .clg-swipe-list {
-    flex: 1 1 auto;
+    flex: 1 1 0;
+    height: auto;
     min-height: 0;
+    min-width: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
     overscroll-behavior: contain;
+    padding: 0;
+    scroll-behavior: auto;
 }
-body.clg-enhanced .clg-swipe-card {
-    padding: 9px 10px;
-    border-radius: 12px;
+body.clg-enhanced .clg-swipe-panel .clg-swipe-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    margin: 5px 0 0;
+    padding: 5px 7px;
+    border-radius: 5px;
+    border: 1px solid var(--clg-hairline, rgb(255 255 255 / .12));
+    line-height: 1.25;
     text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+    background: transparent;
+    box-shadow: none;
+    min-width: 0;
 }
-body.clg-enhanced .clg-swipe-controls > button,
-body.clg-enhanced .clg-swipe-select {
+body.clg-enhanced .clg-swipe-panel .clg-swipe-card[highlight] {
+    background: rgb(255 255 255 / .135);
+}
+body.clg-enhanced .clg-swipe-panel :is(.clg-swipe-icon,.clg-swipe-select) {
+    appearance: none;
+    -webkit-appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    color: inherit;
+    border: 0;
+    box-shadow: none;
+    text-shadow: none;
+    filter: none;
+    padding: 0;
     margin: 0;
-    min-height: 32px;
-    min-width: 32px;
+    font: inherit;
+    border-radius: 0;
+    cursor: pointer;
+    touch-action: manipulation;
+    white-space: nowrap;
 }
-body.clg-enhanced .clg-swipe-panel button[hidden] {
-    display: none;
+body.clg-enhanced .clg-swipe-panel .clg-swipe-select,
+body.clg-enhanced .clg-swipe-meta {
+    font-size: .83em;
+    font-weight: 400;
+    color: inherit;
 }
 body.clg-enhanced .clg-swipe-meta {
-    opacity: .72;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+body.clg-enhanced .clg-swipe-controls {
+    margin: -2px 0 -2px -4px;
+    max-width: 100%;
+}
+body.clg-enhanced .clg-swipe-panel .clg-swipe-icon {
+    width: 28px;
+    height: 26px;
+    opacity: .55;
+    font-size: 1em;
+    flex: none;
+}
+body.clg-enhanced .clg-swipe-icon i { pointer-events: none; }
+body.clg-enhanced .clg-swipe-icon[aria-expanded="true"] i { transform: rotate(180deg); }
+body.clg-enhanced .clg-swipe-panel .clg-swipe-icon:disabled { cursor: default; opacity: .2; }
+body.clg-enhanced .clg-swipe-panel .clg-swipe-icon:enabled:active { opacity: .92; }
+@media (hover: hover) and (pointer: fine) {
+    body.clg-enhanced .clg-swipe-panel :is(.clg-swipe-icon:enabled,.popup-button-close):hover { opacity: 1; }
+}
+body.clg-enhanced .clg-swipe-panel :is(button,.popup-button-close):focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: 1px;
 }
 body.clg-enhanced .clg-swipe-preview {
-    margin: 5px 0 0;
-    white-space: pre-wrap;
+    font-size: max(11px, calc(var(--mainFontSize, 15px) - .25rem));
+    line-height: 1.25;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    white-space: normal;
     overflow-wrap: anywhere;
     overflow: hidden;
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
+    line-clamp: 3;
 }
 body.clg-enhanced .clg-swipe-expanded .clg-swipe-preview {
     display: block;
+    white-space: pre-wrap;
+    -webkit-line-clamp: unset;
+    line-clamp: unset;
 }
 body.clg-enhanced .clg-swipe-footer {
+    flex: none;
     display: flex;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-body.clg-enhanced .clg-swipe-footer label {
-    display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 8px;
+    justify-content: center;
+    gap: 2px;
+    padding: 0 0 4px;
 }
-body.clg-enhanced .clg-swipe-footer input {
-    width: 5em;
+body.clg-enhanced .clg-swipe-pages {
+    gap: 10px;
+    font-size: .85em;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+body.clg-enhanced .clg-swipe-jump {
+    justify-content: center;
+    max-width: 100%;
+    gap: clamp(10px, 5vw, 20px);
+    white-space: nowrap;
+}
+body.clg-enhanced .clg-swipe-jump label {
+    gap: 10px;
+    min-width: 0;
+    flex: 0 1 auto;
+    margin: 0;
+}
+body.clg-enhanced .clg-swipe-jump input[type="number"] {
+    width: min(100px, 26vw);
+    min-width: 3em;
+    margin: 0;
     text-align: center;
+    font-size: max(16px, 1em);
+    font-variant-numeric: tabular-nums;
+}
+body.clg-enhanced .clg-swipe-jump input[aria-invalid] { outline: 1px solid currentColor; }
+body.clg-enhanced .clg-swipe-jump .clg-swipe-go {
+    margin: 0;
+    width: auto;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 4px 6px;
+    cursor: pointer;
+    font: inherit;
+    touch-action: manipulation;
 }
 
-/* Keep both chevrons on the same line above the counter's separate tap area. */
-body.clg-enhanced #chat .mes:has(> .swipeRightBlock > .swipe-picker-enabled) {
-    --clg-swipe-counter-height: 32px;
-    --clg-swipe-counter-gap: 12px;
+/* Both arrow hit boxes and the counter share a reserved row. Don't move
+   native elements, reflow the prose or change native visibility rules. */
+body.clg-enhanced #chat .mes.last_mes:is(.last_swipe,.swipes_visible):not(.smallSysMes):not(:has(.edit_textarea)) {
+    --clg-swipe-size: 36px;
+    --clg-swipe-edge: max(4px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+    padding-bottom: calc(var(--clg-swipe-size) + 6px) !important;
 }
-body.clg-enhanced #chat .mes:has(> .swipeRightBlock > .swipe-picker-enabled) > .swipeRightBlock {
-    row-gap: var(--clg-swipe-counter-gap) !important;
-}
-body.clg-enhanced #chat .mes > .swipeRightBlock > .swipes-counter.swipe-picker-enabled {
-    box-sizing: border-box;
-    height: var(--clg-swipe-counter-height, 32px);
-    margin-bottom: 0;
+body.clg-enhanced #chat .mes.last_mes:is(.last_swipe,.swipes_visible):not(.smallSysMes):not(:has(.edit_textarea)) > .swipeRightBlock {
+    position: absolute;
+    grid-area: auto;
+    inset: auto 0 0;
+    width: 100%;
+    height: var(--clg-swipe-size);
+    display: flex;
+    flex-flow: row nowrap;
     align-items: center;
+    justify-content: center;
+    pointer-events: none;
 }
-body.clg-enhanced #chat .mes:has(> .swipeRightBlock > .swipe-picker-enabled) > .swipe_left {
-    bottom: calc(var(--clg-swipe-counter-height) + var(--clg-swipe-counter-gap));
+body.clg-enhanced #chat .mes.last_mes:is(.last_swipe,.swipes_visible):not(.smallSysMes):not(:has(.edit_textarea)) :is(.swipe_left,.swipe_right) {
+    position: absolute;
+    grid-area: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    bottom: 0;
+    margin: 0;
+    width: var(--clg-swipe-size);
+    height: var(--clg-swipe-size);
+    font-size: 19px;
+    opacity: .55;
+    color: var(--SmartThemeBodyColor);
+    touch-action: manipulation;
+}
+body.clg-enhanced #chat .mes.last_mes:is(.last_swipe,.swipes_visible):not(.smallSysMes):not(:has(.edit_textarea)) > .swipe_left {
+    left: var(--clg-swipe-edge, 4px);
+    right: auto;
+}
+body.clg-enhanced #chat .mes.last_mes:is(.last_swipe,.swipes_visible):not(.smallSysMes):not(:has(.edit_textarea)) > .swipeRightBlock > .swipe_right {
+    right: var(--clg-swipe-edge, 4px);
+    left: auto;
+}
+body.clg-enhanced #chat .mes.last_mes:is(.last_swipe,.swipes_visible):not(.smallSysMes):not(:has(.edit_textarea)) > .swipeRightBlock > .swipes-counter {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    height: var(--clg-swipe-size, 36px);
+    min-width: 48px;
+    max-width: calc(100% - 110px);
+    margin: 0;
+    touch-action: manipulation;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
